@@ -1,4 +1,4 @@
-const VERSION = '20261105-web-gate';
+const VERSION = '20261201-rest-bell';
 const CACHE = 'cjf-v' + VERSION;
 
 // Install: skip waiting so new SW activates immediately

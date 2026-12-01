@@ -3634,7 +3634,7 @@ function _circBeep(freq){
         g.gain.exponentialRampToValueAtTime(0.0001,t+0.35);
         o.start(t);o.stop(t+0.37);
       };
-      if(ctx.state==='suspended')ctx.resume().then(go).catch(function(){});
+      if(ctx.state!=='running')ctx.resume().then(go).catch(function(){});
       else go();
     }
   }catch(e){}
@@ -10004,14 +10004,61 @@ function updTimerFab(){
 // iOS Safari suspends audio unless the context was created/resumed during a tap.
 let _audioCtx=null;
 function _getAudioCtx(){
+  // A closed context can never play again — replace it.
+  if(_audioCtx&&_audioCtx.state==='closed')_audioCtx=null;
   if(!_audioCtx){
     try{_audioCtx=new(window.AudioContext||window.webkitAudioContext)();}catch(e){}
   }
   return _audioCtx;
 }
+// Backup bell: a plain <audio> element holding the same three beeps as a WAV.
+// iOS can park the AudioContext in an "interrupted" state (another app's music,
+// a call, Siri, a notification sound) that it never leaves by itself. When that
+// happens at ring time, this element still plays — it was primed during a tap.
+let _alarmEl=null,_alarmElPrimed=false;
+function _alarmWavUrl(){
+  const sr=22050,len=Math.floor(sr*0.86),buf=new ArrayBuffer(44+len*2),v=new DataView(buf);
+  const w=(o,str)=>{for(let i=0;i<str.length;i++)v.setUint8(o+i,str.charCodeAt(i));};
+  w(0,'RIFF');v.setUint32(4,36+len*2,true);w(8,'WAVE');w(12,'fmt ');
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+  w(36,'data');v.setUint32(40,len*2,true);
+  [[0,0.18,880],[0.25,0.18,880],[0.5,0.32,1100]].forEach(function(b){
+    const i0=Math.floor(b[0]*sr),n=Math.floor(b[1]*sr),ramp=Math.floor(0.02*sr);
+    for(let i=0;i<n;i++){
+      const env=Math.min(1,i/ramp,(n-i)/ramp);
+      v.setInt16(44+(i0+i)*2,Math.round(Math.sin(2*Math.PI*b[2]*i/sr)*env*0.6*32767),true);
+    }
+  });
+  return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+}
+function _getAlarmEl(){
+  if(!_alarmEl){
+    try{_alarmEl=new Audio(_alarmWavUrl());_alarmEl.preload='auto';}catch(e){_alarmEl=null;}
+  }
+  return _alarmEl;
+}
+function _alarmFallback(){
+  try{
+    const el=_getAlarmEl();if(!el)return;
+    el.muted=false;el.volume=1;
+    try{el.currentTime=0;}catch(e){}
+    const p=el.play();if(p&&p.catch)p.catch(function(){});
+  }catch(e){}
+}
 function _unlockAudio(){
-  const ctx=_getAudioCtx();
+  let ctx=_getAudioCtx();
   if(!ctx)return;
+  // Anything other than running/suspended ("interrupted" on iOS) is a context
+  // that resume() often cannot bring back. We are inside a tap right now, which
+  // is the one moment a brand-new context is guaranteed to start — the same
+  // path that makes the very first bell of a session work. So start over.
+  if(ctx.state!=='running'&&ctx.state!=='suspended'){
+    try{ctx.close().catch(function(){});}catch(e){}
+    _audioCtx=null;
+    ctx=_getAudioCtx();
+    if(!ctx)return;
+  }
   // iOS Safari requires an actual audio event scheduled during a user gesture
   // to properly unlock the AudioContext — ctx.resume() alone is not reliable.
   // Playing a 1-frame silent buffer satisfies this without making any sound.
@@ -10022,14 +10069,44 @@ function _unlockAudio(){
     src.connect(ctx.destination);
     src.start(0);
   }catch(e){}
-  if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+  if(ctx.state!=='running'){try{ctx.resume().catch(()=>{});}catch(e){}}
+  // Prime the backup bell once: a muted play inside a tap is what lets the
+  // element play by itself later.
+  if(!_alarmElPrimed){
+    try{
+      const el=_getAlarmEl();
+      if(el){
+        _alarmElPrimed=true;
+        el.muted=true;
+        const p=el.play();
+        const settle=function(){try{el.pause();el.currentTime=0;}catch(e){}el.muted=false;};
+        if(p&&p.then)p.then(settle).catch(function(){el.muted=false;_alarmElPrimed=false;});
+        else settle();
+      }
+    }catch(e){}
+  }
+}
+// Run `play` on the shared context, whatever state iOS left it in. Running:
+// play now. Anything else: ask it to resume, and if it is not running within
+// half a second (resume() can hang forever while interrupted), ring the backup
+// bell instead so the alarm is never silent.
+function _withAudio(play,fallback){
+  const ctx=_getAudioCtx();
+  if(!ctx){if(fallback)fallback();return;}
+  if(ctx.state==='running'){play(ctx);return;}
+  let settled=false;
+  const finish=function(){
+    if(settled)return;settled=true;
+    if(ctx.state==='running')play(ctx);
+    else if(fallback)fallback();
+  };
+  try{ctx.resume().then(finish).catch(finish);}catch(e){finish();}
+  setTimeout(finish,500);
 }
 function playAlarm(){
   if(navigator.vibrate)navigator.vibrate([300,150,300,150,300]);
   try{
-    const ctx=_getAudioCtx();
-    if(!ctx)return;
-    const play=()=>{
+    _withAudio(function(ctx){
       const beep=(start,dur,freq)=>{
         const o=ctx.createOscillator();
         const g=ctx.createGain();
@@ -10044,10 +10121,7 @@ function playAlarm(){
       beep(t,0.18,880);
       beep(t+0.25,0.18,880);
       beep(t+0.5,0.32,1100);
-    };
-    // resume() is required if context was suspended (iOS default state)
-    if(ctx.state==='suspended'){ctx.resume().then(play).catch(()=>{});}
-    else{play();}
+    },_alarmFallback);
   }catch(e){}
 }
 
@@ -10083,7 +10157,7 @@ function playSessionComplete(){
       note(t+0.14,  0.34, 880.00, 0.30);   // A5
       note(t+0.30,  0.80, 1174.66,0.26);   // D6, left to ring
     };
-    if(ctx.state==='suspended'){ctx.resume().then(play).catch(()=>{});}
+    if(ctx.state!=='running'){ctx.resume().then(play).catch(()=>{});}
     else{play();}
   }catch(e){}
 }
