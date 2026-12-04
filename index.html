@@ -438,6 +438,9 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
 .fv-hero p{font-family:var(--font-serif);font-size:22px;line-height:1.25;text-align:center;color:var(--text)}
 .fv-hero-btn{width:100%;border:none;border-radius:12px;background:var(--green);color:#fff;padding:20px 14px;font-size:19px;font-weight:700;font-family:var(--font-sans);cursor:pointer;box-shadow:0 4px 14px rgba(171,108,82,.28)}
 .fv-hero-btn:active{opacity:.75}
+.fv-hero-note{font-size:13px;line-height:1.45;color:var(--sub);text-align:center}
+.fv-hero-note b{color:var(--text)}
+.fv-hero-note button{background:none;border:none;padding:0;font:inherit;font-weight:700;color:var(--green);text-decoration:underline;cursor:pointer}
 .fv-pills{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
 .fv-pills button{height:46px;border:none;border-radius:23px;background:var(--surface2);color:var(--text);font-size:14px;font-weight:600;font-family:var(--font-sans);cursor:pointer}
 .fv-back{background:none;border:none;color:var(--green);font-size:14px;font-weight:600;font-family:var(--font-sans);padding:6px 10px 6px 0;margin:-6px 0 10px;cursor:pointer;min-height:44px}
@@ -774,6 +777,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
       <svg aria-hidden="true" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg>
       <p>Snap your plate.<br>We’ll do the math.</p>
       <button class="fv-hero-btn" onclick="document.getElementById('fi-ai-photo').click()">Take photo to analyze meal</button>
+      <div class="fv-hero-note"><b>Had this meal before?</b> Every meal you photograph is saved to your <button onclick="setFoodModalTab('library')">Library</button> — check there first, no new photo needed.</div>
     </div>
     <div class="fv-find">
     <div class="fg">
@@ -836,7 +840,6 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
           <input class="fi" id="fi-k" type="number" placeholder="Calories" inputmode="decimal">
         </div>
       </div>
-      <div id="fv-lib-note" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:var(--rs);padding:10px 12px;margin-bottom:11px;font-size:13px;line-height:1.45;color:var(--sub)"><b style="color:var(--text)">Eating this again?</b> It saves to your Library when you log it — next time, tap Library instead of taking another photo.</div>
       <div style="display:flex;gap:9px">
         <button class="btn btn-s" style="flex:1" onclick="closeFood()">Cancel</button>
         <button class="btn btn-g" style="flex:2" onclick="saveFood()">Add to Log</button>
@@ -8139,8 +8142,6 @@ function _foodViewLabel(){
   l.textContent=v==='home'?'No photo? Describe it instead'
     :((_aiPhotos&&_aiPhotos.length)||_aiLastResult)?'Something off? Add details and analyze again'
     :'Or describe it and let AI fill in the numbers';
-  const ln=document.getElementById('fv-lib-note');
-  if(ln)ln.style.display=(_aiPhotos&&_aiPhotos.length)?'block':'none';
   const t=document.getElementById('ai-scan-ctx');
   if(t)t.placeholder=(v!=='home'&&((_aiPhotos&&_aiPhotos.length)||_aiLastResult))?'e.g. it was a half portion, no dressing':'e.g. grilled chicken breast, roasted sweet potato, side salad';
 }

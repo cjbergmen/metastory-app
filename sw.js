@@ -1,4 +1,4 @@
-const VERSION = '20261204-library-note';
+const VERSION = '20261204-library-note-home';
 const CACHE = 'cjf-v' + VERSION;
 
 // Install: skip waiting so new SW activates immediately
