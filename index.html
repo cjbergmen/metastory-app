@@ -836,6 +836,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
           <input class="fi" id="fi-k" type="number" placeholder="Calories" inputmode="decimal">
         </div>
       </div>
+      <div id="fv-lib-note" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:var(--rs);padding:10px 12px;margin-bottom:11px;font-size:13px;line-height:1.45;color:var(--sub)"><b style="color:var(--text)">Eating this again?</b> It saves to your Library when you log it — next time, tap Library instead of taking another photo.</div>
       <div style="display:flex;gap:9px">
         <button class="btn btn-s" style="flex:1" onclick="closeFood()">Cancel</button>
         <button class="btn btn-g" style="flex:2" onclick="saveFood()">Add to Log</button>
@@ -8138,6 +8139,8 @@ function _foodViewLabel(){
   l.textContent=v==='home'?'No photo? Describe it instead'
     :((_aiPhotos&&_aiPhotos.length)||_aiLastResult)?'Something off? Add details and analyze again'
     :'Or describe it and let AI fill in the numbers';
+  const ln=document.getElementById('fv-lib-note');
+  if(ln)ln.style.display=(_aiPhotos&&_aiPhotos.length)?'block':'none';
   const t=document.getElementById('ai-scan-ctx');
   if(t)t.placeholder=(v!=='home'&&((_aiPhotos&&_aiPhotos.length)||_aiLastResult))?'e.g. it was a half portion, no dressing':'e.g. grilled chicken breast, roasted sweet potato, side salad';
 }
@@ -9257,6 +9260,7 @@ function addAIPhoto(input){
 function removeAIPhoto(idx){
   _aiPhotos.splice(idx,1);
   renderAIPhotoStrip();
+  try{_foodViewLabel();}catch(e){}
   if(!_aiPhotos.length){
     document.getElementById('ai-scan-status').style.display='none';
   }
@@ -9763,10 +9767,11 @@ async function saveFood(){
       return;
     }
     saveToLib({n:name,e:curEmoji||'🍽️',cat:_logCat,p,c,f,k,source:'manual'});
+    const _fromPhoto=!!(_aiPhotos&&_aiPhotos.length);
     closeFood();
     rFood();
     if(curPage==='today')rToday();
-    showToast(name+' logged ✅');
+    showToast(_fromPhoto?name+' logged ✅ Saved to your Library for next time':name+' logged ✅',_fromPhoto?3500:undefined);
     setTimeout(openMealCheckin,350);
   } catch(e) {
     console.error('saveFood error',e);

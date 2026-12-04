@@ -1,4 +1,4 @@
-const VERSION = '20261204-photo-first-log';
+const VERSION = '20261204-library-note';
 const CACHE = 'cjf-v' + VERSION;
 
 // Install: skip waiting so new SW activates immediately
