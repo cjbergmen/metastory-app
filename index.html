@@ -433,6 +433,19 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
 .phase-timer-btn{background:none;border:1.5px solid var(--border);border-radius:6px;padding:4px 9px;font-size:11px;color:var(--sub);cursor:pointer;white-space:nowrap}
 .phase-card-body{font-size:12.5px;color:var(--sub);line-height:1.65}
 /* ── Smart Meal Builder ─────────────────────────────────────── */
+/* Log Food — photo-first views (home | entry | find) */
+.fv-hero{border:1.5px dashed #c9a898;border-radius:18px;background:#f5ebe5;padding:26px 16px 20px;display:flex;flex-direction:column;align-items:center;gap:14px;margin-bottom:16px}
+.fv-hero p{font-family:var(--font-serif);font-size:22px;line-height:1.25;text-align:center;color:var(--text)}
+.fv-hero-btn{width:100%;border:none;border-radius:12px;background:var(--green);color:#fff;padding:20px 14px;font-size:19px;font-weight:700;font-family:var(--font-sans);cursor:pointer;box-shadow:0 4px 14px rgba(171,108,82,.28)}
+.fv-hero-btn:active{opacity:.75}
+.fv-pills{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
+.fv-pills button{height:46px;border:none;border-radius:23px;background:var(--surface2);color:var(--text);font-size:14px;font-weight:600;font-family:var(--font-sans);cursor:pointer}
+.fv-back{background:none;border:none;color:var(--green);font-size:14px;font-weight:600;font-family:var(--font-sans);padding:6px 10px 6px 0;margin:-6px 0 10px;cursor:pointer;min-height:44px}
+#food-log-content[data-fv="home"] .fv-back,#food-log-content[data-fv="home"] .fv-find,#food-log-content[data-fv="home"] .fv-entry,#food-log-content[data-fv="home"] #ai-add-btn{display:none!important}
+#food-log-content[data-fv="home"] #ai-analyze-btn{background:transparent;color:var(--green);border:1.5px solid var(--green)}
+#food-log-content[data-fv="entry"] .fv-hero,#food-log-content[data-fv="entry"] .fv-find,#food-log-content[data-fv="entry"] .fv-home-only{display:none!important}
+#food-log-content[data-fv="find"] .fv-hero,#food-log-content[data-fv="find"] .fv-describe,#food-log-content[data-fv="find"] .fv-home-only,#food-log-content[data-fv="find"] .fv-entry,#food-log-content[data-fv="find"] #ai-photo-strip{display:none!important}
+#food-log-content #photo-preview{display:none!important}
 .mode-toggle{display:flex;gap:3px;background:var(--surface2);border-radius:var(--rs);padding:3px;margin:0 0 12px}
 .mode-btn{flex:1;padding:7px 4px;border:none;border-radius:calc(var(--rs) - 2px);background:transparent;color:var(--sub);font-size:12px;font-weight:600;cursor:pointer;transition:.15s}
 .mode-btn.active{background:var(--surface);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.14)}
@@ -747,7 +760,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
   <div class="modal">
     <div class="mh"></div>
     <div class="mt2">Log Food</div>
-    <div style="display:flex;gap:0;margin-bottom:14px;background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);overflow:hidden">
+    <div id="fmod-tabs" style="display:none;gap:0;margin-bottom:14px;background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);overflow:hidden">
       <button id="fmod-log-btn" class="food-tab active" onclick="setFoodModalTab('log')">Log Food</button>
       <button id="fmod-lib-btn" class="food-tab" onclick="setFoodModalTab('library')">Library</button>
     </div>
@@ -755,7 +768,14 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
       <input class="fi" id="fml-q" type="text" placeholder="Search library…" autocomplete="off" oninput="rFoodModalLib()" style="margin-bottom:10px">
       <div id="fml-list"></div>
     </div>
-    <div id="food-log-content">
+    <div id="food-log-content" data-fv="home">
+    <button class="fv-back" onclick="setFoodView('home')">‹ Back</button>
+    <div class="fv-hero">
+      <svg aria-hidden="true" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg>
+      <p>Snap your plate.<br>We’ll do the math.</p>
+      <button class="fv-hero-btn" onclick="document.getElementById('fi-ai-photo').click()">Take photo to analyze meal</button>
+    </div>
+    <div class="fv-find">
     <div class="fg">
       <label class="fl">Quick Add</label>
       <div id="fav-row" style="display:none;margin-bottom:10px">
@@ -781,17 +801,27 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
       </div>
       <div id="search-results"></div>
     </div>
-    <div class="dv"></div>
-    <img id="photo-preview" src="" alt="">
-    <div class="fg"><label class="fl">Meal Name</label><input class="fi" id="fi-name" type="text" placeholder="e.g. Morning Shake" autocomplete="off"></div>
-    <div class="fg">
+    </div><!-- /fv-find -->
+    <div id="ai-photo-strip" class="ai-photo-strip" style="display:none"></div>
+    <div class="fg fv-describe">
+      <label class="fl" id="ai-ctx-label" for="ai-scan-ctx">No photo? Describe it instead</label>
       <input type="file" accept="image/*" id="fi-ai-photo" style="display:none" onchange="addAIPhoto(this)" multiple>
-      <textarea id="ai-scan-ctx" class="fi" rows="3" placeholder="Describe your meal — e.g. &quot;grilled chicken breast, roasted sweet potato, side salad&quot; — or add a photo below" style="margin-bottom:8px;font-size:16px;resize:none" oninput="aiScanCtxChanged()"></textarea>
-      <div id="ai-photo-strip" class="ai-photo-strip" style="display:none"></div>
-      <button class="btn btn-s btn-f btn-sm" style="width:100%;margin-bottom:7px;font-size:12px;color:var(--sub)" id="ai-add-btn" onclick="document.getElementById('fi-ai-photo').click()"><span class=i-camera></span> Add Photo (optional)</button>
+      <textarea id="ai-scan-ctx" class="fi" rows="2" placeholder="e.g. grilled chicken breast, roasted sweet potato, side salad" style="margin-bottom:8px;font-size:16px;resize:none;font-family:var(--font-sans)" oninput="aiScanCtxChanged()"></textarea>
+      <button class="btn btn-s btn-f btn-sm" style="width:100%;margin-bottom:7px;font-size:12px;color:var(--sub)" id="ai-add-btn" onclick="document.getElementById('fi-ai-photo').click()"><span class=i-camera></span> Add another photo</button>
       <button class="btn btn-g btn-f btn-sm" style="width:100%;margin-bottom:7px" id="ai-analyze-btn" onclick="runAIScan()"><span class=i-spark></span> Analyze Meal</button>
       <div id="ai-scan-status" style="font-size:12px;color:var(--sub);margin-top:4px;text-align:center;display:none"></div>
     </div>
+    <div class="fv-home-only">
+      <div class="dv"></div>
+      <div class="fv-pills">
+        <button onclick="setFoodModalTab('library')">Library</button>
+        <button onclick="setFoodView('find')">Search</button>
+        <button onclick="setFoodView('entry')">Manual</button>
+      </div>
+    </div>
+    <div class="fv-entry">
+    <img id="photo-preview" src="" alt="">
+    <div class="fg"><label class="fl">Meal Name</label><input class="fi" id="fi-name" type="text" placeholder="e.g. Morning Shake" autocomplete="off"></div>
     <div class="mode-toggle">
       <button class="mode-btn active" id="mode-single-btn" onclick="setMealMode('single')"><span class=i-note></span> Single Item</button>
       <button class="mode-btn" id="mode-builder-btn" onclick="setMealMode('builder')"><span class=i-blocks></span> Build a Meal</button>
@@ -822,6 +852,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
         <button class="btn btn-g" style="flex:2" onclick="logMealBuilder()">Log Meal</button>
       </div>
     </div>
+        </div><!-- /fv-entry -->
     </div><!-- /food-log-content -->
   </div>
 </div>
@@ -8075,7 +8106,7 @@ let _libGrams={}; // persists gram input values across re-renders {id: value}
 
 function openFood(){
   curPhoto=null;curEmoji='🍽️';_aiPhotos=[];_mealComps=[];_mealMode='single';_aiLastResult=null;
-  setFoodModalTab('log');
+  setFoodModalTab('log');setFoodView('home');
   ['fi-name','fi-p','fi-c','fi-f','fi-k'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('photo-preview').style.display='none';
   document.getElementById('ai-photo-strip').style.display='none';
@@ -8099,8 +8130,28 @@ function openFood(){
 
 function closeFood(){document.getElementById('food-ov').classList.remove('open')}
 
+// ── FOOD MODAL VIEWS: home (photo-first) | entry (review / manual) | find (quick add + search) ──
+function _foodView(){const el=document.getElementById('food-log-content');return el?(el.getAttribute('data-fv')||'home'):'home';}
+function _foodViewLabel(){
+  const l=document.getElementById('ai-ctx-label');if(!l)return;
+  const v=_foodView();
+  l.textContent=v==='home'?'No photo? Describe it instead'
+    :((_aiPhotos&&_aiPhotos.length)||_aiLastResult)?'Something off? Add details and analyze again'
+    :'Or describe it and let AI fill in the numbers';
+  const t=document.getElementById('ai-scan-ctx');
+  if(t)t.placeholder=(v!=='home'&&((_aiPhotos&&_aiPhotos.length)||_aiLastResult))?'e.g. it was a half portion, no dressing':'e.g. grilled chicken breast, roasted sweet potato, side salad';
+}
+function setFoodView(v){
+  const el=document.getElementById('food-log-content');if(!el)return;
+  el.setAttribute('data-fv',v);
+  _foodViewLabel();
+  try{const m=el.closest('.modal');if(m)m.scrollTop=0;}catch(e){}
+  if(v==='find'){setTimeout(()=>{const q=document.getElementById('fi-search');if(q)q.focus();},200);}
+}
+
 // ── FOOD MODAL LIBRARY TAB ────────────────────────────────────────────────────
 function setFoodModalTab(tab){
+  {const tb=document.getElementById('fmod-tabs');if(tb)tb.style.display=tab==='library'?'flex':'none';}
   document.getElementById('fmod-log-btn').classList.toggle('active',tab==='log');
   document.getElementById('fmod-lib-btn').classList.toggle('active',tab==='library');
   document.getElementById('food-log-content').style.display=tab==='log'?'':'none';
@@ -9198,6 +9249,8 @@ function addAIPhoto(input){
   Promise.all(files.slice(0,slots).map(f=>resizeToB64(f,900,.85))).then(results=>{
     _aiPhotos.push(...results);
     renderAIPhotoStrip();
+    // Photo-first: a photo taken from the home view goes straight to analysis.
+    if(_foodView()==='home'){setFoodView('entry');runAIScan();}else{_foodViewLabel();}
   });
 }
 
@@ -9214,6 +9267,7 @@ async function runAIScan(){
   const description=(_scanCtxEl&&_scanCtxEl.value.trim())?_scanCtxEl.value.trim():'';
   const hasPhotos=_aiPhotos.length>0;
   if(!hasPhotos&&!description){showToast('Describe your meal or add a photo first');return;}
+  if(_foodView()!=='entry')setFoodView('entry');
   const status=document.getElementById('ai-scan-status');
   const btn=document.getElementById('ai-analyze-btn');
   const addBtn=document.getElementById('ai-add-btn');
@@ -9455,6 +9509,7 @@ Output ONLY this JSON (no markdown, no commentary). The "components" array drive
   }
   btn.disabled=false;btn.innerHTML='<span class=i-spark></span> Analyze Meal';
   addBtn.disabled=false;
+  _foodViewLabel();
 }
 
 let _srCache=[];
@@ -9507,7 +9562,7 @@ function fillFood(i){
   curEmoji=item.emoji||'🍽️';
   document.getElementById('search-results').innerHTML='';
   document.getElementById('fi-search').value='';
-  document.getElementById('fi-name').scrollIntoView({behavior:'smooth',block:'center'});
+  setFoodView('entry');
 }
 
 function addSearchAsComp(i){
@@ -9520,6 +9575,7 @@ function addSearchAsComp(i){
   rCompList();
   document.getElementById('search-results').innerHTML='';
   document.getElementById('fi-search').value='';
+  setFoodView('entry');
 }
 
 // Auto-detect food category from name + time of day.
@@ -15156,7 +15212,7 @@ function rDiet(){
   h+=`<div class="card"><div style="display:flex;align-items:center;justify-content:space-between">
       <span class="kicker" style="color:var(--sub)">Today's meals</span></div>`;
   if(!log.length){
-    h+=`<div style="font-size:13px;color:var(--sub);padding:12px 0 4px;line-height:1.55">Nothing logged yet. Tap "+ Log food" to start — describe it in words with Analyze Meal, or pick from your library.</div>`;
+    h+=`<div style="font-size:13px;color:var(--sub);padding:12px 0 4px;line-height:1.55">Nothing logged yet. Tap "+ Log food" to start — take a photo of your meal, describe it in words, or pick from your library.</div>`;
   }else{
     // Flat running list of every logged meal, newest first — no category buckets.
     log.map((e,i)=>({e,i})).reverse().forEach(o=>{
@@ -16516,7 +16572,7 @@ const TOUR_STEPS=[
   // ── 5. Diet ────────────────────────────────────────────────────────────
   {k:'Diet',h:'Fuel, and how it lands',target:'#nb-food',wait:280,
    before:function(){goPage('food');},
-   body:`<p class="tour-p">Your calories-left ring and protein / carb / fat targets sit at the top, then <b>+ Log Food</b>. Describe a meal in plain words and let <b>Analyze Meal</b> do the macros, build one from components, or pull something you’ve saved from your <b>Library</b>.</p>
+   body:`<p class="tour-p">Your calories-left ring and protein / carb / fat targets sit at the top, then <b>+ Log Food</b>. Take a photo of your meal and the macros are filled in for you — or describe it in plain words, build one from components, or pull something you’ve saved from your <b>Library</b>.</p>
    <p class="tour-p">Water, blood sugar and a Bristol stool chart live further down the same tab.</p>
    <div class="tour-note">The part people skip: after logging, you’ll be asked how the meal felt. <b>How you feel 90 minutes to 2 hours after eating</b> is the real signal — steady energy means the ratio fits you; foggy, sleepy or hungry means we shift it.</div>`},
 
