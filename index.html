@@ -334,6 +334,24 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
 .lib-sort-lbl{font-size:11px;color:var(--sub);font-weight:600;white-space:nowrap;flex-shrink:0;padding-right:2px}
 .lib-sort-pill{padding:5px 10px;border-radius:20px;font-size:11px;font-weight:600;background:var(--surface2);border:1.5px solid var(--border);color:var(--sub);cursor:pointer;white-space:nowrap;flex-shrink:0}
 .lib-sort-pill.active{background:rgba(59,130,246,.15);border-color:var(--blue);color:var(--blue)}
+.lib-plus{width:44px;height:44px;flex:none;border:none;border-radius:22px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.lib-plus:active{opacity:.75}
+.lib-hint-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--sub);margin:0 2px 10px}
+.lib-rep-note{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:12.5px;color:var(--text);line-height:1.4}
+.lib-seg{display:flex;gap:4px;padding:4px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;margin-bottom:10px}
+.lib-seg button{flex:1;height:38px;border:none;border-radius:9px;background:transparent;color:var(--text);font-size:13px;font-weight:500;font-family:var(--font-sans);cursor:pointer}
+.lib-seg button.on{background:var(--surface);font-weight:700;box-shadow:0 1px 2px rgba(66,76,87,.18)}
+.lib-amt-chips{display:flex;gap:6px;margin-top:9px;justify-content:center}
+.lib-amt-chips button{height:34px;padding:0 12px;border-radius:17px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:12.5px;font-weight:600;font-family:var(--font-sans);cursor:pointer;white-space:nowrap}
+.lib-mood-btn{width:100%;min-height:44px;border:1px dashed var(--border);border-radius:10px;background:none;color:var(--sub);font-size:13px;font-weight:600;font-family:var(--font-sans);text-align:left;padding:8px 12px;margin-bottom:9px;cursor:pointer}
+.lib-mood-btn.on{border-style:solid;border-color:var(--green);color:var(--green)}
+.ql-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--border)}
+.ql-name{flex:1;min-width:0;background:none;border:none;text-align:left;padding:4px 0;color:var(--text);font-family:var(--font-sans);cursor:pointer}
+.ql-name b{display:block;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ql-name small{display:block;font-size:11px;color:var(--sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mk-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.mk-chip{min-height:30px;padding:4px 11px;border-radius:15px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:11.5px;font-weight:600;font-family:var(--font-sans);cursor:pointer;text-align:left}
+.mk-chip-d{border-style:dashed;background:none;color:var(--sub)}
 .lib-item{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);margin-bottom:9px;overflow:hidden}
 .lib-item-hdr{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;user-select:none}
 .lib-item-hdr:active{opacity:.75}
@@ -762,7 +780,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
 <div class="ov" id="food-ov">
   <div class="modal">
     <div class="mh"></div>
-    <div class="mt2">Log Food</div>
+    <div class="mt2" id="fmod-title">Log Food</div>
     <div id="fmod-tabs" style="display:none;gap:0;margin-bottom:14px;background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);overflow:hidden">
       <button id="fmod-log-btn" class="food-tab active" onclick="setFoodModalTab('log')">Log Food</button>
       <button id="fmod-lib-btn" class="food-tab" onclick="setFoodModalTab('library')">Library</button>
@@ -8132,7 +8150,7 @@ function openFood(){
   document.getElementById('food-ov').classList.add('open');
 }
 
-function closeFood(){document.getElementById('food-ov').classList.remove('open')}
+function closeFood(){document.getElementById('food-ov').classList.remove('open');try{_libReplace=null;}catch(e){}}
 
 // ── FOOD MODAL VIEWS: home (photo-first) | entry (review / manual) | find (quick add + search) ──
 function _foodView(){const el=document.getElementById('food-log-content');return el?(el.getAttribute('data-fv')||'home'):'home';}
@@ -8156,6 +8174,7 @@ function setFoodView(v){
 // ── FOOD MODAL LIBRARY TAB ────────────────────────────────────────────────────
 function setFoodModalTab(tab){
   {const tb=document.getElementById('fmod-tabs');if(tb)tb.style.display=tab==='library'?'flex':'none';}
+  {const tt=document.getElementById('fmod-title');if(tt)tt.textContent=tab==='library'?'Library':'Log Food';}
   document.getElementById('fmod-log-btn').classList.toggle('active',tab==='log');
   document.getElementById('fmod-lib-btn').classList.toggle('active',tab==='library');
   document.getElementById('food-log-content').style.display=tab==='log'?'':'none';
@@ -8391,6 +8410,8 @@ function libAddIngRow(id){
 
 function libToggleItem(id){
   _libExpandedId=_libExpandedId===id?null:id;
+  _libEdit=null;_libMood=false;
+  if(_libReplace&&_libReplace.libId!==_libExpandedId)_libReplace=null;
   rFood();
   if(_libExpandedId){setTimeout(()=>libUpdateTotals(_libExpandedId),0);}
 }
@@ -8450,21 +8471,21 @@ function logSuggestion(id){
   setTimeout(openMealCheckin,350);
 }
 
-function rFoodLibHTML(){
-  initLib();
-  const lib=getLib();
-  const cats=['all','breakfast','lunch','dinner','snacks','drinks','custom','archived'];
-  const catEmoji={all:'All',breakfast:'Breakfast',lunch:'Lunch',dinner:'Dinner',snacks:'Snacks',drinks:'Drinks',custom:'My Items',archived:'Archived'};
-  const sorts=[
-    {k:'recent',l:'Recent'},
-    {k:'alpha',l:'A–Z'},
-    {k:'type',l:'Type'},
-    {k:'protein',l:'Protein'},
-    {k:'carbs',l:'Carbs'},
-    {k:'fat',l:'Fat'},
-    {k:'calories',l:'Calories'},
-  ];
-  let filtered=lib.filter(item=>{
+// ── Library (inside the Log Food sheet) ───────────────────────────────────
+// Compact rows: + logs one serving at once; tapping a food opens a slim
+// amount panel (servings or grams) with an optional mood check-in. Name,
+// category and macro editing sit behind "Edit item"; sorting and
+// auto-categorize sit behind "Manage".
+let _libMode={},_libSrv={},_libEdit=null,_libManage=false,_libMood=false,_libReplace=null;
+const _PLUS_SVG='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+function _qh(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function _r1(x){return Math.round(x*10)/10;}
+function _libSub(item){return item.perGram?`By weight · per 100 g: ${item.k} cal · P ${item.p}`:`${item.k} cal · P ${item.p} · C ${item.c} · F ${item.f}`;}
+function _libPrevHTML(base,s){
+  return `<span style="color:var(--green)">${_r1(base.p*s)}g P</span> &nbsp;·&nbsp; <span style="color:var(--orange)">${_r1(base.c*s)}g C</span> &nbsp;·&nbsp; <span style="color:var(--blue)">${_r1(base.f*s)}g F</span> &nbsp;·&nbsp; <span style="color:var(--text);font-weight:700">${Math.round(base.k*s)} kcal</span>`;
+}
+function _libFiltered(lib){
+  const filtered=lib.filter(item=>{
     // Archived items live only under the Archived tab — never in All or other tabs.
     const mc=_libCat==='archived'?item.cat==='archived'
             :_libCat==='all'?item.cat!=='archived'
@@ -8472,7 +8493,6 @@ function rFoodLibHTML(){
     const ms=!_libSearch||item.n.toLowerCase().includes(_libSearch.toLowerCase());
     return mc&&ms;
   });
-  // Apply sort
   filtered.sort((a,b)=>{
     if(_libSort==='alpha') return a.n.localeCompare(b.n);
     if(_libSort==='type')  return (a.cat||'').localeCompare(b.cat||'')||a.n.localeCompare(b.n);
@@ -8480,126 +8500,219 @@ function rFoodLibHTML(){
     if(_libSort==='carbs')    return (b.c||0)-(a.c||0);
     if(_libSort==='fat')      return (b.f||0)-(a.f||0);
     if(_libSort==='calories') return (b.k||0)-(a.k||0);
-    // recent: newest first
-    return (b.updated||0)-(a.updated||0);
+    return (b.updated||0)-(a.updated||0); // recent: newest first
   });
-
-  let h=`<input id="lib-si" class="lib-search" placeholder="Search library…" value="${_libSearch.replace(/"/g,'&quot;')}" oninput="_libSearch=this.value;rFoodLib()">`;
+  return filtered;
+}
+function rFoodLibHTML(){
+  initLib();
+  const lib=getLib();
+  const cats=['all','breakfast','lunch','dinner','snacks','drinks','custom','archived'];
+  const catLbl={all:'All',breakfast:'Breakfast',lunch:'Lunch',dinner:'Dinner',snacks:'Snacks',drinks:'Drinks',custom:'My Items',archived:'Archived'};
+  const sorts=[{k:'recent',l:'Recent'},{k:'alpha',l:'A–Z'},{k:'type',l:'Type'},{k:'protein',l:'Protein'},{k:'carbs',l:'Carbs'},{k:'fat',l:'Fat'},{k:'calories',l:'Calories'}];
+  let h=`<input id="lib-si" class="lib-search" type="search" placeholder="Search library…" autocomplete="off" value="${_qh(_libSearch)}" oninput="_libSearch=this.value;_libListRefresh()">`;
   h+=`<div class="lib-cats">`;
-  cats.forEach(c=>{h+=`<div class="lib-cat${_libCat===c?' active':''}" onclick="_libCat='${c}';rFoodLib()">${catEmoji[c]||c}</div>`;});
+  cats.forEach(c=>{h+=`<div class="lib-cat${_libCat===c?' active':''}" onclick="_libCat='${c}';rFoodLib()">${catLbl[c]||c}</div>`;});
   h+=`</div>`;
-  h+=`<div class="lib-sort-row"><span class="lib-sort-lbl">Sort:</span>`;
-  sorts.forEach(s=>{h+=`<div class="lib-sort-pill${_libSort===s.k?' active':''}" onclick="_libSort='${s.k}';rFoodLib()">${s.l}</div>`;});
-  h+=`</div>`;
-
-  // Banner: offer to auto-categorize (always visible so user can re-run after fixes)
-  const uncatCount=lib.filter(it=>it.cat==='custom'||!it.cat).length;
-  const libActive=lib.filter(it=>it.cat!=='archived').length;
-  if(libActive>0){
-    const label=uncatCount>0
-      ? `<strong style="color:var(--fg)">${uncatCount} item${uncatCount===1?'':'s'}</strong> in My Items — auto-detect categories?`
-      : `Re-run auto-categorize to fix any miscategorized items`;
-    h+=`<div style="background:rgba(122,154,171,.12);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px">
-      <div style="font-size:12px;color:var(--sub);line-height:1.4">${label}</div>
-      <button onclick="autoCategorizeLib()" style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap"><span class=i-spark></span> Auto-Categorize</button>
-    </div>`;
+  h+=`<div class="lib-hint-row"><span>Tap + to log one serving. Tap a food to set the amount.</span><button class="mk-link" onclick="_libManage=!_libManage;rFoodLib()">${_libManage?'Done':'Manage'}</button></div>`;
+  if(_libManage){
+    h+=`<div class="lib-sort-row"><span class="lib-sort-lbl">Sort:</span>`;
+    sorts.forEach(s=>{h+=`<div class="lib-sort-pill${_libSort===s.k?' active':''}" onclick="_libSort='${s.k}';rFoodLib()">${s.l}</div>`;});
+    h+=`</div>`;
+    // Offer to auto-categorize (always available so it can be re-run after fixes)
+    const uncatCount=lib.filter(it=>it.cat==='custom'||!it.cat).length;
+    const libActive=lib.filter(it=>it.cat!=='archived').length;
+    if(libActive>0){
+      const label=uncatCount>0
+        ? `<strong style="color:var(--fg)">${uncatCount} item${uncatCount===1?'':'s'}</strong> in My Items — auto-detect categories?`
+        : `Re-run auto-categorize to fix any miscategorized items`;
+      h+=`<div style="background:rgba(122,154,171,.12);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <div style="font-size:12px;color:var(--sub);line-height:1.4">${label}</div>
+        <button onclick="autoCategorizeLib()" style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:7px 13px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap"><span class=i-spark></span> Auto-Categorize</button>
+      </div>`;
+    }
   }
-
-  if(!filtered.length){
-    h+=`<div class="empty"><div style="font-size:36px;margin-bottom:8px">📚</div><div>${lib.length?'No items match':'Your library is empty'}</div></div>`;
-  }else{
-    filtered.forEach(item=>{
-      const isOpen=item.id===_libExpandedId;
-      const safeName=item.n.replace(/'/g,"\\'");
-      const _archived=item.cat==='archived';
-      h+=`<div class="lib-item">
-        <div style="position:relative">
-          ${_archived?'':`<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-right:22px;background:var(--green);color:#fff;font-size:12.5px;font-weight:700;pointer-events:none">${_ARCH_SVG}Archive</div>`}
-          <div class="lib-item-hdr${_archived?'':' lib-swrow-fg'}" data-sid="${item.id}" style="position:relative;background:var(--surface)" onclick="libToggleItem('${item.id}')">
-            <div class="lib-item-em">${item.e}</div>
-            <div class="lib-item-info">
-              <div class="lib-item-name">${item.n}</div>
-              <div class="lib-item-macros">P ${item.p}g · C ${item.c}g · F ${item.f}g · ${item.k} kcal</div>
-            </div>
-            ${_archived?`<button onclick="event.stopPropagation();libRestore('${item.id}')" style="background:var(--green);color:#fff;border:none;border-radius:12px;font-size:11px;font-weight:700;padding:6px 11px;cursor:pointer;white-space:nowrap;flex:none">Restore</button>`:''}
-            <span class="lib-chevron${isOpen?' open':''}">▾</span>
-          </div>
-        </div>`;
-      if(isOpen){
-        const ing=item.ing&&item.ing.length?item.ing:[{n:item.n,p:item.p,c:item.c,f:item.f,k:item.k}];
-        const savedG=_libGrams[item.id]||'';
-        const itemCat=item.cat||'custom';
-        const catOpts=[['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['snacks','Snacks'],['drinks','Drinks'],['custom','My Items'],['archived','Archived']];
-        h+=`<div class="lib-item-body">
-          <div style="margin-bottom:9px">
-            <label class="fl">Name</label>
-            <input class="fi" id="lib-name-${item.id}" value="${item.n.replace(/"/g,'&quot;')}">
-          </div>
-          <div style="margin-bottom:12px">
-            <label class="fl">Category</label>
-            <select class="fi" id="lib-cat-${item.id}" style="font-size:16px;padding:8px 10px" onchange="libSetCat('${item.id}',this.value)">
-              ${catOpts.map(([v,l])=>`<option value="${v}"${itemCat===v?' selected':''}>${l}</option>`).join('')}
-            </select>
-          </div>`;
-        if(item.perGram){
-          // ── Weigh-to-log mode ─────────────────────────────────
-          h+=`<div class="lib-gram-box">
-            <div class="lib-gram-base">Per 100g: P ${item.p}g · C ${item.c}g · F ${item.f}g · ${item.k} kcal</div>
-            <input id="lib-gw-${item.id}" class="lib-gram-inp" type="number" placeholder="grams" value="${savedG}" inputmode="decimal"
-              oninput="_libGrams['${item.id}']=this.value;libGramPreview('${item.id}')"
-              onkeydown="if(event.key==='Enter')libLogGrams('${item.id}')">
-            <div id="lib-gp-${item.id}" class="lib-gram-preview">${savedG?'':'Enter weight above'}</div>
-          </div>
-          <button class="btn btn-g btn-f" onclick="libLogGrams('${item.id}')">Log It</button>
-          <div style="display:flex;gap:9px;margin-top:9px">
-            <button class="btn btn-s btn-sm" style="flex:1;font-size:12px" onclick="libSavePerGramName('${item.id}')">Save name</button>
-            <button class="btn btn-s btn-sm" style="flex:1;font-size:12px;color:var(--sub)" onclick="libTogglePerGram('${item.id}')"><span class=i-gear></span> Edit macros</button>
-          </div>`;
-        }else{
-          // ── Weight-scaling shortcut ───────────────────────────
-          // Lets you log this item by gram weight without permanently
-          // converting it to per-gram mode. Treats stored macros as
-          // per-100g for the scale — close enough for most cases; if
-          // it's off, edit the macros below or switch to per-gram mode.
-          const savedScaleG=_libGrams[item.id]||'';
-          h+=`<div class="lib-gram-box" style="margin-bottom:12px">
-            <div class="lib-gram-base">Log by weight (scaled from 100g)</div>
-            <input id="lib-sw-${item.id}" class="lib-gram-inp" type="number" placeholder="grams" value="${savedScaleG}" inputmode="decimal"
-              oninput="_libGrams['${item.id}']=this.value;libScalePreview('${item.id}')"
-              onkeydown="if(event.key==='Enter')libLogScaledGrams('${item.id}')">
-            <div id="lib-sp-${item.id}" class="lib-gram-preview">${savedScaleG?'':'Enter weight to scale'}</div>
-            <button class="btn btn-g btn-f btn-sm" style="margin-top:8px" onclick="libLogScaledGrams('${item.id}')">Log by weight</button>
-          </div>
-          <!-- ── Edit macros (ingredient editor) ─────────────── -->
-          <div style="font-size:11px;font-weight:600;color:var(--sub);text-transform:uppercase;letter-spacing:.06em;margin:2px 0 6px">✎ Edit macros</div>
-          <div style="display:grid;grid-template-columns:1fr 36px 36px 36px 44px 24px;gap:4px;padding:0 10px 4px;align-items:center">
-            <div style="font-size:10px;color:var(--sub);text-transform:uppercase;letter-spacing:.04em">Ingredient</div>
-            <div style="font-size:10px;color:var(--green);text-align:center;font-weight:700">P</div>
-            <div style="font-size:10px;color:var(--orange);text-align:center;font-weight:700">C</div>
-            <div style="font-size:10px;color:var(--blue);text-align:center;font-weight:700">F</div>
-            <div style="font-size:10px;color:var(--sub);text-align:center;text-transform:uppercase;letter-spacing:.04em">Kcal</div>
-            <div></div>
-          </div>
-          <div id="lib-ing-${item.id}">`;
-          ing.forEach(r=>{h+=_libIngRowHTML(r,item.id);});
-          h+=`</div>
-          <button onclick="libAddIngRow('${item.id}')" style="width:100%;padding:9px;background:none;border:1.5px dashed var(--border);border-radius:var(--rs);color:var(--sub);font-size:13px;cursor:pointer;margin-top:2px;margin-bottom:10px">+ Add Ingredient</button>
-          <div id="lib-totals-${item.id}" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;background:var(--surface2);border-radius:var(--rs);padding:10px 8px;margin-bottom:12px;gap:4px;text-align:center"></div>
-          <div class="lib-actions">
-            <button class="btn btn-s btn-sm" style="flex:1;font-size:12px" onclick="libLogIt('${item.id}')">Log It</button>
-            <button class="btn btn-s btn-sm" style="flex:1;font-size:12px" onclick="libSave('${item.id}')">Save</button>
-            <button class="btn btn-g btn-sm" style="flex:1;font-size:12px" onclick="libSaveAsNew('${item.id}')">Save as New</button>
-          </div>
-          <button class="lib-mode-link" onclick="libTogglePerGram('${item.id}')"><span class=i-scale></span> Switch to weigh-by-gram mode</button>`;
-        }
-        h+=`<button onclick="libDelete('${item.id}')" style="margin-top:4px;width:100%;padding:7px;background:none;border:none;color:var(--sub);font-size:11px;cursor:pointer"><span class=i-trash></span> Remove from library</button>
-        </div>`;
-      }
-      h+=`</div>`;
-    });
+  if(_libReplace){
+    const ri=lib.find(x=>x.id===_libReplace.libId);
+    if(ri)h+=`<div class="lib-rep-note">Changing the amount for <b>${_qh(ri.n)}</b>. Set the new amount below.</div>`;
   }
+  h+=`<div id="lib-list">${_libListHTML()}</div>`;
   h+=`<button class="btn btn-o btn-f btn-sm" style="margin-top:10px" onclick="libAddNew()">+ Add New Food</button>`;
   return h;
+}
+function _libListHTML(){
+  const lib=getLib();
+  const filtered=_libFiltered(lib);
+  if(!filtered.length){
+    return `<div class="empty"><div>${lib.length?'No items match':'Your library is empty. Meals you log are saved here.'}</div></div>`;
+  }
+  let h='';
+  filtered.forEach(item=>{
+    const isOpen=item.id===_libExpandedId;
+    const _archived=item.cat==='archived';
+    h+=`<div class="lib-item" id="libit-${item.id}">
+      <div style="position:relative">
+        ${_archived?'':`<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-right:22px;background:var(--green);color:#fff;font-size:12.5px;font-weight:700;pointer-events:none">${_ARCH_SVG}Archive</div>`}
+        <div class="lib-item-hdr${_archived?'':' lib-swrow-fg'}" data-sid="${item.id}" style="position:relative;background:var(--surface)" onclick="libToggleItem('${item.id}')">
+          <div class="lib-item-info">
+            <div class="lib-item-name">${_qh(item.n)}</div>
+            <div class="lib-item-macros">${_libSub(item)}</div>
+          </div>
+          ${_archived
+            ?`<button onclick="event.stopPropagation();libRestore('${item.id}')" style="background:var(--green);color:#fff;border:none;border-radius:12px;font-size:11px;font-weight:700;padding:6px 11px;cursor:pointer;white-space:nowrap;flex:none">Restore</button>`
+            :`<button class="lib-plus" aria-label="${item.perGram?'Choose amount for':'Log one serving of'} ${_qh(item.n)}" onclick="event.stopPropagation();quickLog('${item.id}')">${_PLUS_SVG}</button>`}
+        </div>
+      </div>`;
+    if(isOpen) h+=(_archived||_libEdit===item.id)?_libEditorHTML(item):_libAmountHTML(item);
+    h+=`</div>`;
+  });
+  return h;
+}
+function _libListRefresh(){
+  const el=document.getElementById('lib-list');
+  if(el){el.innerHTML=_libListHTML();if(_libEdit&&_libExpandedId===_libEdit)setTimeout(()=>libUpdateTotals(_libEdit),0);}
+  else rFoodLib();
+}
+function _libChips(id,kind,vals){
+  return `<div class="lib-amt-chips">${vals.map(v=>`<button onclick="libSetAmt('${id}','${kind}',${v[0]})">${v[1]}</button>`).join('')}</div>`;
+}
+function _libAmountHTML(item){
+  const id=item.id;
+  const rep=!!(_libReplace&&_libReplace.libId===id);
+  const logLbl=rep?'Update amount':'Log it';
+  const gramVals=[[100,'100 g'],[150,'150 g'],[200,'200 g'],[250,'250 g']];
+  const moodBtn=rep?'':`<button class="lib-mood-btn${_libMood?' on':''}" onclick="libMoodToggle(this)">${_libMood?'Mood check-in opens after you log. Tap to skip.':'+ Add mood and context (optional)'}</button>`;
+  let h=`<div class="lib-item-body">
+    <div style="display:flex;justify-content:flex-end;margin:-2px 0 8px"><button class="mk-link" style="padding:6px 0" onclick="libEditItem('${id}')">Edit item</button></div>`;
+  if(item.perGram){
+    const g=parseFloat(_libGrams[id])||0;
+    h+=`<div class="lib-gram-box">
+      <div class="lib-gram-base">Per 100 g: P ${item.p}g · C ${item.c}g · F ${item.f}g · ${item.k} kcal</div>
+      <input id="lib-gw-${id}" class="lib-gram-inp" type="number" placeholder="grams" value="${_libGrams[id]||''}" inputmode="decimal"
+        oninput="_libGrams['${id}']=this.value;libGramPreview('${id}')"
+        onkeydown="if(event.key==='Enter')libLogGrams('${id}')">
+      ${_libChips(id,'gw',gramVals)}
+      <div id="lib-gp-${id}" class="lib-gram-preview">${g>0?_libPrevHTML(item,g/100):'<span style="color:var(--sub)">Enter weight above</span>'}</div>
+    </div>
+    ${moodBtn}
+    <button class="btn btn-g btn-f" onclick="libLogGrams('${id}')">${logLbl}</button>`;
+  }else{
+    const mode=_libMode[id]==='g'?'g':'srv';
+    h+=`<div class="lib-seg">
+      <button class="${mode==='srv'?'on':''}" onclick="libSetMode('${id}','srv')">Servings</button>
+      <button class="${mode==='g'?'on':''}" onclick="libSetMode('${id}','g')">Grams</button>
+    </div>`;
+    if(mode==='srv'){
+      const sv=_libSrv[id]||'1';const s=parseFloat(sv)||0;
+      h+=`<div class="lib-gram-box">
+        <div class="lib-gram-base">1 serving: P ${item.p}g · C ${item.c}g · F ${item.f}g · ${item.k} kcal</div>
+        <input id="lib-sv-${id}" class="lib-gram-inp" type="number" placeholder="servings" value="${_qh(sv)}" inputmode="decimal" step="0.25"
+          oninput="_libSrv['${id}']=this.value;libSrvPreview('${id}')"
+          onkeydown="if(event.key==='Enter')libLogServings('${id}')">
+        ${_libChips(id,'sv',[[0.5,'½'],[1,'1'],[1.5,'1½'],[2,'2']])}
+        <div id="lib-svp-${id}" class="lib-gram-preview">${s>0?_libPrevHTML(item,s):'<span style="color:var(--sub)">Enter servings above</span>'}</div>
+      </div>
+      ${moodBtn}
+      <button class="btn btn-g btn-f" onclick="libLogServings('${id}')">${logLbl}</button>`;
+    }else{
+      // Weight shortcut: treats the saved macros as per-100 g for the scale.
+      const g=parseFloat(_libGrams[id])||0;
+      h+=`<div class="lib-gram-box">
+        <div class="lib-gram-base">Scaled as if the saved macros are per 100 g</div>
+        <input id="lib-sw-${id}" class="lib-gram-inp" type="number" placeholder="grams" value="${_libGrams[id]||''}" inputmode="decimal"
+          oninput="_libGrams['${id}']=this.value;libScalePreview('${id}')"
+          onkeydown="if(event.key==='Enter')libLogScaledGrams('${id}')">
+        ${_libChips(id,'sw',gramVals)}
+        <div id="lib-sp-${id}" class="lib-gram-preview">${g>0?_libPrevHTML(item,g/100):'<span style="color:var(--sub)">Enter weight to scale</span>'}</div>
+      </div>
+      ${moodBtn}
+      <button class="btn btn-g btn-f" onclick="libLogScaledGrams('${id}')">${logLbl}</button>`;
+    }
+  }
+  h+=`</div>`;
+  return h;
+}
+function _libEditorHTML(item){
+  const ing=item.ing&&item.ing.length?item.ing:[{n:item.n,p:item.p,c:item.c,f:item.f,k:item.k}];
+  const itemCat=item.cat||'custom';
+  const catOpts=[['breakfast','Breakfast'],['lunch','Lunch'],['dinner','Dinner'],['snacks','Snacks'],['drinks','Drinks'],['custom','My Items'],['archived','Archived']];
+  let h=`<div class="lib-item-body">
+    ${item.cat==='archived'?'':`<div style="display:flex;justify-content:flex-end;margin:-2px 0 8px"><button class="mk-link" style="padding:6px 0" onclick="libEditItem(null)">Done editing</button></div>`}
+    <div style="margin-bottom:9px">
+      <label class="fl">Name</label>
+      <input class="fi" id="lib-name-${item.id}" value="${_qh(item.n)}">
+    </div>
+    <div style="margin-bottom:12px">
+      <label class="fl">Category</label>
+      <select class="fi" id="lib-cat-${item.id}" style="font-size:16px;padding:8px 10px" onchange="libSetCat('${item.id}',this.value)">
+        ${catOpts.map(([v,l])=>`<option value="${v}"${itemCat===v?' selected':''}>${l}</option>`).join('')}
+      </select>
+    </div>`;
+  if(item.perGram){
+    h+=`<div class="lib-gram-box" style="text-align:left"><div class="lib-gram-base" style="margin:0">Weigh-by-gram item. Per 100 g: P ${item.p}g · C ${item.c}g · F ${item.f}g · ${item.k} kcal</div></div>
+      <div style="display:flex;gap:9px">
+        <button class="btn btn-s btn-sm" style="flex:1;font-size:12px" onclick="libSavePerGramName('${item.id}')">Save name</button>
+        <button class="btn btn-s btn-sm" style="flex:1;font-size:12px;color:var(--sub)" onclick="libTogglePerGram('${item.id}')"><span class=i-gear></span> Edit macros</button>
+      </div>`;
+  }else{
+    h+=`<div style="font-size:11px;font-weight:600;color:var(--sub);text-transform:uppercase;letter-spacing:.06em;margin:2px 0 6px">Macros</div>
+      <div style="display:grid;grid-template-columns:1fr 36px 36px 36px 44px 24px;gap:4px;padding:0 10px 4px;align-items:center">
+        <div style="font-size:10px;color:var(--sub);text-transform:uppercase;letter-spacing:.04em">Ingredient</div>
+        <div style="font-size:10px;color:var(--green);text-align:center;font-weight:700">P</div>
+        <div style="font-size:10px;color:var(--orange);text-align:center;font-weight:700">C</div>
+        <div style="font-size:10px;color:var(--blue);text-align:center;font-weight:700">F</div>
+        <div style="font-size:10px;color:var(--sub);text-align:center;text-transform:uppercase;letter-spacing:.04em">Kcal</div>
+        <div></div>
+      </div>
+      <div id="lib-ing-${item.id}">`;
+    ing.forEach(r=>{h+=_libIngRowHTML(r,item.id);});
+    h+=`</div>
+      <button onclick="libAddIngRow('${item.id}')" style="width:100%;padding:9px;background:none;border:1.5px dashed var(--border);border-radius:var(--rs);color:var(--sub);font-size:13px;cursor:pointer;margin-top:2px;margin-bottom:10px">+ Add Ingredient</button>
+      <div id="lib-totals-${item.id}" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;background:var(--surface2);border-radius:var(--rs);padding:10px 8px;margin-bottom:12px;gap:4px;text-align:center"></div>
+      <div class="lib-actions">
+        <button class="btn btn-g btn-sm" style="flex:1;font-size:12px" onclick="libSave('${item.id}')">Save</button>
+        <button class="btn btn-s btn-sm" style="flex:1;font-size:12px" onclick="libSaveAsNew('${item.id}')">Save as New</button>
+      </div>
+      <button class="lib-mode-link" onclick="libTogglePerGram('${item.id}')"><span class=i-scale></span> Switch to weigh-by-gram mode</button>`;
+  }
+  h+=`<button onclick="libDelete('${item.id}')" style="margin-top:4px;width:100%;padding:7px;background:none;border:none;color:var(--sub);font-size:11px;cursor:pointer"><span class=i-trash></span> Remove from library</button>
+  </div>`;
+  return h;
+}
+function libEditItem(id){
+  _libEdit=id;
+  rFoodLib();
+  if(id)setTimeout(()=>libUpdateTotals(id),0);
+}
+function libSetMode(id,mode){_libMode[id]=mode;rFoodLib();}
+function libSetAmt(id,kind,v){
+  const el=document.getElementById('lib-'+kind+'-'+id);if(!el)return;
+  el.value=v;el.style.borderColor='';
+  if(kind==='sv'){_libSrv[id]=String(v);libSrvPreview(id);}
+  else{_libGrams[id]=String(v);if(kind==='gw')libGramPreview(id);else libScalePreview(id);}
+}
+function libSrvPreview(id){
+  const el=document.getElementById('lib-sv-'+id),pre=document.getElementById('lib-svp-'+id);
+  if(!el||!pre)return;
+  const item=getLib().find(x=>x.id===id);if(!item)return;
+  const s=parseFloat(el.value)||0;
+  pre.innerHTML=s>0?_libPrevHTML(item,s):'<span style="color:var(--sub)">Enter servings above</span>';
+}
+function libMoodToggle(btn){
+  _libMood=!_libMood;
+  if(btn){btn.classList.toggle('on',_libMood);btn.textContent=_libMood?'Mood check-in opens after you log. Tap to skip.':'+ Add mood and context (optional)';}
+}
+// Open the Log Food sheet on the Library with one food's amount panel showing.
+function openLibItem(id,rep){
+  const ov=document.getElementById('food-ov');
+  if(!ov||!ov.classList.contains('open'))openFood();
+  _libReplace=rep||null;
+  _libSearch='';_libCat='all';_libExpandedId=id;_libEdit=null;_libMood=false;
+  setFoodModalTab('library');
+  setTimeout(()=>{
+    const el=document.getElementById('libit-'+id);
+    if(el){try{el.scrollIntoView({block:'start',behavior:'smooth'});}catch(e){}}
+  },260);
 }
 
 function rFoodLib(){
@@ -8623,30 +8736,66 @@ function libGramPreview(id){
   pre.innerHTML=`<span style="color:var(--green)">${p}g P</span> &nbsp;·&nbsp; <span style="color:var(--orange)">${c}g C</span> &nbsp;·&nbsp; <span style="color:var(--blue)">${f}g F</span> &nbsp;·&nbsp; <span style="color:var(--text);font-weight:700">${k} kcal</span>`;
 }
 
+// ── Logging from the Library / Quick log ──────────────────────────────────
+// One path for every library log: save, close the sheet, repaint the Diet
+// page, and confirm with an Undo toast. The mood check-in is opt-in here.
+function _libCommit(item,base,scale,label,mood){
+  const rep=_libReplace;_libReplace=null;
+  const now=new Date();
+  const vals={p:_r1(base.p*scale),c:_r1(base.c*scale),f:_r1(base.f*scale),k:Math.round(base.k*scale)};
+  const name=item.n+(label?' ('+label+')':'');
+  const log=getLog();
+  let e=null,replaced=false;
+  if(rep&&rep.libId===item.id&&rep.date===viewDate){
+    e=log.find(x=>x.ts===rep.ts&&x.libId===item.id)||null;
+    if(e){Object.assign(e,vals,{name});replaced=true;}
+  }
+  if(!e){
+    e=Object.assign({name,emoji:item.e||'🍽️',cat:(item.cat&&item.cat!=='archived')?item.cat:'custom',libId:item.id,
+      ts:now.getTime(),time:now.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})},vals);
+    log.push(e);
+  }
+  if(!putLog(log)){showToast('Storage full — couldn\'t save');return false;}
+  delete _libGrams[item.id];delete _libSrv[item.id];
+  _libExpandedId=null;_libEdit=null;_foodTab='log';_qlQ='';
+  const wantMood=!!mood&&!replaced;_libMood=false;
+  try{closeFood();}catch(err){}
+  rFood();
+  if(curPage==='today')rToday();
+  if(replaced){const ut=document.getElementById('_utoast');if(ut)ut.remove();showToast(name+' updated');}
+  else _undoToast(name+' logged',viewDate,e.ts);
+  if(wantMood)setTimeout(openMealCheckin,350);
+  return true;
+}
+function _libBadInput(el){if(el){el.focus();el.style.borderColor='var(--red)';setTimeout(()=>{el.style.borderColor='';},1200);}}
+// + button: one serving, right now. By-weight foods open their amount panel instead.
+function quickLog(id){
+  const item=getLib().find(x=>x.id===id);if(!item)return;
+  _libReplace=null;
+  if(item.perGram){
+    openLibItem(id);
+    setTimeout(()=>{const g=document.getElementById('lib-gw-'+id);if(g)g.focus();},320);
+    return;
+  }
+  _libCommit(item,item,1,'',false);
+}
+function libLogServings(id){
+  const el=document.getElementById('lib-sv-'+id);
+  const s=el?parseFloat(el.value):1;
+  if(!s||s<=0){_libBadInput(el);return;}
+  const item=getLib().find(x=>x.id===id);if(!item)return;
+  _libCommit(item,item,s,s===1?'':(s+' serving'+(s>1?'s':'')),_libMood);
+}
+function libLogIt(id){ // legacy name: one serving
+  const item=getLib().find(x=>x.id===id);if(!item)return;
+  _libCommit(item,item,1,'',_libMood);
+}
 function libLogGrams(id){
   const el=document.getElementById('lib-gw-'+id);
   const grams=el?parseFloat(el.value):0;
-  if(!grams||grams<=0){
-    if(el){el.focus();el.style.borderColor='var(--red)';}
-    return;
-  }
-  const lib=getLib();
-  const item=lib.find(x=>x.id===id);
-  if(!item)return;
-  const s=grams/100;
-  const nameEl=document.getElementById('lib-name-'+id);
-  const name=(nameEl?nameEl.value.trim():'')||item.n;
-  const log=getLog();
-  log.push({name,emoji:item.e||'🥩',
-    p:Math.round(item.p*s*10)/10,c:Math.round(item.c*s*10)/10,f:Math.round(item.f*s*10)/10,k:Math.round(item.k*s),
-    ts:Date.now(),t:new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})});
-  putLog(log);
-  delete _libGrams[id];
-  _libExpandedId=null;
-  _foodTab='log';
-  rFood();
-  if(curPage==='today')rToday();
-  setTimeout(openMealCheckin,350);
+  if(!grams||grams<=0){_libBadInput(el);return;}
+  const item=getLib().find(x=>x.id===id);if(!item)return;
+  _libCommit(item,item,grams/100,Math.round(grams)+'g',_libMood);
 }
 
 function libTogglePerGram(id){
@@ -8687,50 +8836,88 @@ function libScalePreview(id){
 function libLogScaledGrams(id){
   const el=document.getElementById('lib-sw-'+id);
   const grams=el?parseFloat(el.value):0;
-  if(!grams||grams<=0){
-    if(el){el.focus();el.style.borderColor='var(--red)';setTimeout(()=>{el.style.borderColor='';},1200);}
-    return;
-  }
-  const lib=getLib();const item=lib.find(x=>x.id===id);if(!item)return;
-  const ing=_readLibIngRows(id);
-  const base=ing.length?_calcIngTot(ing):{p:item.p,c:item.c,f:item.f,k:item.k};
-  const s=grams/100;
-  const nameEl=document.getElementById('lib-name-'+id);
-  const baseName=(nameEl?nameEl.value.trim():'')||item.n;
-  const name=baseName+' ('+Math.round(grams)+'g)';
-  const log=getLog();
-  log.push({name,emoji:item.e||'🍽️',
-    p:Math.round(base.p*s*10)/10,c:Math.round(base.c*s*10)/10,f:Math.round(base.f*s*10)/10,k:Math.round(base.k*s),
-    ts:Date.now(),time:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})});
-  if(!putLog(log)){showToast('Storage full — couldn\'t save');return;}
-  delete _libGrams[id];
-  _libExpandedId=null;
-  _foodTab='log';
-  rFood();
-  if(curPage==='today')rToday();
-  showToast(name+' logged ✅');
-  setTimeout(openMealCheckin,350);
+  if(!grams||grams<=0){_libBadInput(el);return;}
+  const item=getLib().find(x=>x.id===id);if(!item)return;
+  _libCommit(item,item,grams/100,Math.round(grams)+'g',_libMood);
+}
+function _undoToast(msg,date,ts){
+  let t=document.getElementById('_utoast');if(t)t.remove();
+  t=document.createElement('div');t.id='_utoast';
+  t.style.cssText='position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 80px);max-width:420px;margin:0 auto;background:#424c57;color:#fff;padding:6px 6px 6px 16px;border-radius:14px;font-size:13.5px;font-weight:600;font-family:var(--font-sans);z-index:9999;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.18)';
+  const s=document.createElement('span');s.textContent=msg;s.style.cssText='min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+  const b=document.createElement('button');b.textContent='Undo';
+  b.style.cssText='flex:none;height:40px;padding:0 16px;border:none;border-radius:10px;background:rgba(255,255,255,.16);color:#fff;font-size:13.5px;font-weight:700;font-family:var(--font-sans);cursor:pointer';
+  b.onclick=()=>{t.remove();undoFoodLog(date,ts);};
+  t.appendChild(s);t.appendChild(b);document.body.appendChild(t);
+  clearTimeout(_undoToast._to);
+  _undoToast._to=setTimeout(()=>{try{t.remove();}catch(e){}},5000);
+}
+function undoFoodLog(date,ts){
+  let log;try{log=JSON.parse(lsGet('fl_'+date,'[]'));}catch(e){return;}
+  const i=log.findIndex(e=>e.ts===ts);if(i<0)return;
+  log.splice(i,1);
+  lsSet('fl_'+date,JSON.stringify(log));_touch('fl_'+date);
+  try{fbSyncFoodLog(date,log);}catch(e){}
+  try{closeCheckin();}catch(e){}
+  rFood();if(curPage==='today')rToday();
+  showToast('Removed');
+}
+// Change the amount of a meal that was logged from the Library.
+function changeAmount(i){
+  const e=getLog()[i];if(!e||!e.libId)return;
+  openLibItem(e.libId,{libId:e.libId,date:viewDate,ts:e.ts});
 }
 
-
-function libLogIt(id){
-  const lib=getLib();
-  const item=lib.find(x=>x.id===id);
-  if(!item)return;
-  const nameEl=document.getElementById('lib-name-'+id);
-  const name=(nameEl?nameEl.value.trim():'')||item.n;
-  const ing=_readLibIngRows(id);
-  const t=ing.length?_calcIngTot(ing):{p:item.p,c:item.c,f:item.f,k:item.k};
-  const log=getLog();
-  log.push({name,emoji:item.e||'🍽️',
-    p:Math.round(t.p*10)/10,c:Math.round(t.c*10)/10,f:Math.round(t.f*10)/10,k:Math.round(t.k),
-    ts:Date.now(),t:new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})});
-  putLog(log);
-  _libExpandedId=null;
-  _foodTab='log';
-  rFood();
-  if(curPage==='today')rToday();
-  setTimeout(openMealCheckin,350);
+// ── Quick log card on the Diet page ───────────────────────────────────────
+let _qlQ='';
+function _qlRecents(){ // last time each food was logged, from the past 14 days
+  const m={};
+  for(let n=0;n<14;n++){
+    const d=new Date();d.setDate(d.getDate()-n);
+    let l;try{l=JSON.parse(lsGet('fl_'+localKey(d),'[]'));}catch(e){l=[];}
+    if(!Array.isArray(l))continue;
+    l.forEach(e=>{
+      const ts=e.ts||0,nm=(e.name||'').toLowerCase();
+      [e.libId,nm,nm.replace(/\s*\([^)]*\)$/,'')].forEach(k=>{if(k&&(!m[k]||m[k]<ts))m[k]=ts;});
+    });
+  }
+  return m;
+}
+function _qlItems(){
+  const lib=getLib().filter(x=>x.cat!=='archived'&&x.n);
+  const q=_qlQ.trim().toLowerCase();
+  const rec=_qlRecents();
+  const score=x=>Math.max(rec[x.id]||0,rec[x.n.toLowerCase()]||0,x.updated||0);
+  return (q?lib.filter(x=>x.n.toLowerCase().includes(q)):lib)
+    .map(x=>({x,s:score(x)})).sort((a,b)=>b.s-a.s).slice(0,q?6:4).map(o=>o.x);
+}
+function _qlRowsHTML(){
+  const items=_qlItems();
+  if(!items.length)return `<div style="font-size:13px;color:var(--sub);padding:10px 0 2px;line-height:1.5">${_qlQ.trim()?'No foods match. Tap + Log Food to add it.':'Foods you log are saved here so you can log them again in one tap.'}</div>`;
+  return items.map(it=>`<div class="ql-row">
+    <button class="ql-name" onclick="openLibItem('${it.id}')"><b>${_qh(it.n)}</b><small>${_libSub(it)}</small></button>
+    <button class="lib-plus" aria-label="${it.perGram?'Choose amount for':'Log one serving of'} ${_qh(it.n)}" onclick="quickLog('${it.id}')">${_PLUS_SVG}</button>
+  </div>`).join('');
+}
+function _qlRefresh(){const el=document.getElementById('ql-rows');if(el)el.innerHTML=_qlRowsHTML();}
+function _quickLogCardHTML(){
+  try{initLib();}catch(e){}
+  const has=getLib().some(x=>x.cat!=='archived');
+  return `<div class="card">
+    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px">
+      <span class="kicker" style="color:var(--sub)">Quick log</span>
+      ${has?'<span style="font-size:11px;color:var(--sub)">Tap + to log one serving</span>':''}
+    </div>
+    ${has?`<input class="lib-search" id="ql-q" type="search" placeholder="Search your foods…" autocomplete="off" style="margin:10px 0 4px" value="${_qh(_qlQ)}" oninput="_qlQ=this.value;_qlRefresh()">`:''}
+    <div id="ql-rows">${_qlRowsHTML()}</div>
+  </div>`;
+}
+function _moodSummary(e){
+  const a=[];
+  if(e.moodBefore&&e.moodBefore.length)a.push(e.moodBefore.join(', ')+' before');
+  if(e.moodAfter&&e.moodAfter.length)a.push(e.moodAfter.join(', ')+' after');
+  if(!a.length&&e.eatCtx&&e.eatCtx.length)a.push('Context added');
+  return a.join(' · ');
 }
 
 function libSave(id){
@@ -8767,7 +8954,7 @@ function libSaveAsNew(id){
     ing,source:'custom',updated:Date.now()};
   lib.push(newItem);
   putLib(lib);
-  _libExpandedId=newItem.id;
+  _libExpandedId=newItem.id;_libEdit=newItem.id;
   rFood();
   setTimeout(()=>libUpdateTotals(newItem.id),0);
 }
@@ -8815,7 +9002,7 @@ function libAddNew(){
     ing:[{n:name.trim(),p:0,c:0,f:0,k:0}],source:'custom',updated:Date.now()};
   lib.push(newItem);
   putLib(lib);
-  _libExpandedId=newItem.id;
+  _libExpandedId=newItem.id;_libEdit=newItem.id;
   _libSearch='';
   _libCat='all';
   _foodTab='library';
@@ -9790,15 +9977,16 @@ function delFood(i){
 const CK_MOODS=['Calm','Content','Energized','Tired','Stressed','Anxious','Bored','Irritable','Sad','Numb'];
 const CK_CTX=[['relaxing','Relaxing'],['with_people','With people'],['eating_slowly','Eating slowly'],['working','Working'],['in_a_rush','In a rush'],['on_the_go','On the go'],['getting_it_down','Just getting it down']];
 let _ckSel={before:[],after:[],ctx:[]};
-let _ckDate=null,_ckIdx=null,_ckTime0=null;
+let _ckDate=null,_ckIdx=null,_ckTime0=null,_ckHad=false;
 
-function openMealCheckin(){
+function openMealCheckin(idx){
   try{
     const log=getLog();
     if(!log.length)return;
-    _ckDate=viewDate;_ckIdx=log.length-1;
-    _ckSel={before:[],after:[],ctx:[]};
+    _ckDate=viewDate;_ckIdx=(typeof idx==='number'&&idx>=0&&idx<log.length)?idx:log.length-1;
     const e=log[_ckIdx];
+    _ckSel={before:(e.moodBefore||[]).slice(),after:(e.moodAfter||[]).slice(),ctx:(e.eatCtx||[]).slice()};
+    _ckHad=!!(_ckSel.before.length||_ckSel.after.length||_ckSel.ctx.length);
     const t=document.getElementById('ck-title');
     if(t)t.textContent=(e.emoji||'🍽️')+' '+(e.name||'This meal');
     const ti=document.getElementById('ck-time');
@@ -9825,13 +10013,13 @@ function saveCheckin(){
   try{
     const ti=document.getElementById('ck-time');
     const timeChanged=!!(ti&&ti.value&&ti.value!==_ckTime0);
-    if(_ckDate&&_ckIdx!==null&&(_ckSel.before.length||_ckSel.after.length||_ckSel.ctx.length||timeChanged)){
+    if(_ckDate&&_ckIdx!==null&&(_ckSel.before.length||_ckSel.after.length||_ckSel.ctx.length||timeChanged||_ckHad)){
       const log=JSON.parse(lsGet('fl_'+_ckDate,'[]'));
       const e=log[_ckIdx];
       if(e){
-        if(_ckSel.before.length)e.moodBefore=_ckSel.before.slice();
-        if(_ckSel.after.length)e.moodAfter=_ckSel.after.slice();
-        if(_ckSel.ctx.length)e.eatCtx=_ckSel.ctx.slice();
+        if(_ckSel.before.length)e.moodBefore=_ckSel.before.slice();else delete e.moodBefore;
+        if(_ckSel.after.length)e.moodAfter=_ckSel.after.slice();else delete e.moodAfter;
+        if(_ckSel.ctx.length)e.eatCtx=_ckSel.ctx.slice();else delete e.eatCtx;
         if(timeChanged){
           const d=new Date(_ckDate+'T'+ti.value);
           if(!isNaN(d.getTime())){
@@ -15214,7 +15402,10 @@ function rDiet(){
       <button class="btn btn-g btn-f" style="flex:2;font-size:15.5px;padding:15px" onclick="openFood()">+ Log Food</button>
       <button class="btn btn-s btn-f" style="flex:1;white-space:nowrap" onclick="openFood();setFoodModalTab('library')">Library</button>
     </div>`;
+  // quick log — recent foods, one tap each
+  try{ h+=_quickLogCardHTML(); }catch(e){}
   // meals
+  const _dlib=getLib();
   h+=`<div class="card"><div style="display:flex;align-items:center;justify-content:space-between">
       <span class="kicker" style="color:var(--sub)">Today's meals</span></div>`;
   if(!log.length){
@@ -15223,11 +15414,14 @@ function rDiet(){
     // Flat running list of every logged meal, newest first — no category buckets.
     log.map((e,i)=>({e,i})).reverse().forEach(o=>{
       const tm=_entryTime(o.e);
+      const _mood=_moodSummary(o.e);
+      const _canAmt=!!(o.e.libId&&_dlib.some(x=>x.id===o.e.libId));
       h+=`<div class="mk-meal" style="cursor:default">
         <div class="mk-meal-ic">${_mealIcon(o.e.cat||'custom')}</div>
         <div style="flex:1;min-width:0">
           <h4>${o.e.name}</h4>
           <div style="font-size:11px;color:var(--sub);margin-top:1px">${o.e.p}p · ${o.e.c}c · ${o.e.f}f · ${o.e.k} cal${tm?' · '+tm:''}</div>
+          <div class="mk-chips">${_canAmt?`<button class="mk-chip" onclick="changeAmount(${o.i})">Change amount</button>`:''}<button class="mk-chip${_mood?'':' mk-chip-d'}" onclick="openMealCheckin(${o.i})">${_mood?_qh(_mood):'+ How did it feel?'}</button></div>
         </div>
         <button class="db" onclick="delFood(${o.i})">✕</button></div>`;
     });
