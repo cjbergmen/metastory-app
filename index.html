@@ -818,7 +818,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
     <div class="fg">
       <label class="fl">Search Food</label>
       <div style="display:flex;gap:7px">
-        <input class="fi" id="fi-search" type="text" placeholder="e.g. chicken breast, oatmeal…" autocomplete="off" onkeydown="if(event.key==='Enter')searchFood()">
+        <input class="fi" id="fi-search" type="text" placeholder="Any food or restaurant, e.g. Chipotle burrito" autocomplete="off" onkeydown="if(event.key==='Enter')searchFood()">
         <button class="btn btn-s btn-sm" id="search-btn" onclick="searchFood()" style="white-space:nowrap;flex-shrink:0">Search</button>
       </div>
       <div id="search-results"></div>
@@ -9714,19 +9714,56 @@ async function searchFood(){
   btn.disabled=true;btn.textContent='…';
   res.innerHTML='<div class="sr-loading">Searching…</div>';
   try{
-    const prompt='Give me nutritional information for "'+q+'". Return 4 to 6 common variations, serving sizes, or preparation methods. Use realistic real-world values. Reply ONLY with a valid JSON array, no markdown, no extra text: [{"name":"food name and prep/serving","emoji":"single relevant emoji","protein":number,"carbs":number,"fat":number,"calories":number,"per":"e.g. per 100g or per serving (Xg)"}]';
-    const resp=await fetch(
-      `${GEMINI_WORKER_URL}/gemini-2.5-flash`,
-      {method:'POST',headers:{'content-type':'application/json'},
-       body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.2,maxOutputTokens:1024,thinkingConfig:{thinkingBudget:0}}})}
-    );
-    const data=await resp.json();
-    if(data.error)throw new Error(data.error.message||'Gemini error');
-    let text=(data.candidates[0].content.parts[0].text||'').trim();
-    text=text.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
-    const arrMatch=text.match(/\[[\s\S]*\]/);
-    if(!arrMatch)throw new Error('Could not parse response');
-    _srCache=JSON.parse(arrMatch[0]);
+    const prompt='A user of a food-logging app searched for: "'+q.replace(/"/g,"'")+'". Return 6 to 8 results they most likely mean. If the search names a restaurant, chain, or brand, return its most popular matching menu items or products as actually sold, using that company\'s published nutrition values for one standard order (name the restaurant in each result). If it names a specific restaurant item, return that item first, then its common variations (sizes, protein choices, with/without typical add-ons). If it is a generic food, return common variations, serving sizes, or preparation methods. Every number must be a single plain number for the stated serving - never a range, never with units. Use realistic real-world values. Reply ONLY with a JSON array: [{"name":"food name and prep/serving","emoji":"single relevant emoji","protein":number,"carbs":number,"fat":number,"calories":number,"per":"e.g. per burrito, per serving (150g), or per 100g"}]';
+    // Ask for schema-checked JSON so numbers come back as real numbers
+    // (the old free-text reply sometimes held ranges or units like
+    // 500-700 or 32g, which broke parsing). If the schema request itself
+    // is refused, fall back to plain JSON mode.
+    const _srSchema={type:'ARRAY',items:{type:'OBJECT',properties:{name:{type:'STRING'},emoji:{type:'STRING'},protein:{type:'NUMBER'},carbs:{type:'NUMBER'},fat:{type:'NUMBER'},calories:{type:'NUMBER'},per:{type:'STRING'}},required:['name','protein','carbs','fat','calories']}};
+    const _srAsk=async(withSchema)=>{
+      const gc={temperature:0.2,maxOutputTokens:4096,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}};
+      if(withSchema)gc.responseSchema=_srSchema;
+      const r=await fetch(`${GEMINI_WORKER_URL}/gemini-2.5-flash`,
+        {method:'POST',headers:{'content-type':'application/json'},
+         body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:gc})});
+      return r.json();
+    };
+    // One attempt = ask + parse. Try up to 3 times (schema JSON, schema JSON
+    // again after a short pause, then plain JSON) before showing an error,
+    // so a single bad or dropped reply never reaches the user.
+    const _srTry=async(withSchema)=>{
+      let data=await _srAsk(withSchema);
+      if(data.error&&withSchema&&!/limit|quota|429/i.test(JSON.stringify(data.error)))data=await _srAsk(false);
+      if(data.error){const er=new Error(data.error.message||'Gemini error');er.limit=/limit|quota|429/i.test(JSON.stringify(data.error));throw er;}
+    const _c0=data.candidates&&data.candidates[0];
+      let text=((_c0&&_c0.content&&_c0.content.parts&&_c0.content.parts[0]&&_c0.content.parts[0].text)||'').trim();
+      if(!text)throw new Error('No response — try again');
+      text=text.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
+      // Parse tolerantly: a long query (restaurant items etc.) can come back
+      // cut off or slightly malformed. Rather than failing the whole search,
+      // keep every complete {...} result we can read.
+      let _arr=null;
+      try{const _j=JSON.parse(text);_arr=Array.isArray(_j)?_j:(_j&&Array.isArray(_j.results)?_j.results:(_j&&_j.name?[_j]:null));}catch(_e){}
+      if(!_arr){
+        _arr=[];
+        (text.match(/\{[^{}]*\}/g)||[]).forEach(o=>{
+          try{_arr.push(JSON.parse(o));}catch(_e){
+            // quote bare non-numeric values (500-700, 32g) and retry
+            try{_arr.push(JSON.parse(o.replace(/:\s*(-?\d[^,}"]*)(?=[,}])/g,(m,v)=>/^-?\d+(\.\d+)?$/.test(v.trim())?m:':"'+v.trim()+'"')));}catch(_e2){}
+          }
+        });
+      }
+      const _n=v=>{const x=Math.round(parseFloat(v));return isFinite(x)?x:0;};
+      return _arr.filter(x=>x&&x.name).map(x=>({name:String(x.name),emoji:x.emoji||'🍽️',protein:_n(x.protein),carbs:_n(x.carbs),fat:_n(x.fat),calories:_n(x.calories),per:x.per||''}));
+    };
+    _srCache=[];
+    let _srErr=null;
+    for(const _ws of [true,true,false]){
+      try{_srCache=await _srTry(_ws);_srErr=null;if(_srCache.length)break;}
+      catch(e2){_srErr=e2;if(e2.limit)break;}
+      await new Promise(r=>setTimeout(r,600));
+    }
+    if(_srErr&&!_srCache.length)throw _srErr;
     if(!_srCache.length){res.innerHTML='<div class="sr-err">No results found. Try a different name.</div>';return;}
     const inBuilder=_mealMode==='builder';
     res.innerHTML='<div class="sr-list">'+_srCache.map((item,i)=>`
@@ -9734,9 +9771,9 @@ async function searchFood(){
         <div class="sr-name">${item.emoji||'🍽️'} ${item.name}</div>
         <div class="sr-macros">${item.calories} kcal &nbsp;·&nbsp; P ${item.protein}g &nbsp;·&nbsp; C ${item.carbs}g &nbsp;·&nbsp; F ${item.fat}g &nbsp;<span style="opacity:.6">(${item.per||'per 100g'})</span></div>
         ${inBuilder?'<div style="font-size:11px;color:var(--green);margin-top:2px">+ Add as component</div>':''}
-      </div>`).join('')+'</div>';
+      </div>`).join('')+'</div>'+'<div style="font-size:11px;color:var(--sub);margin-top:8px;line-height:1.4">Values are estimates. Check the label or the restaurant\u2019s menu when precision matters.</div>';
   }catch(e){
-    res.innerHTML='<div class="sr-err">Search failed: '+(e.message||'try again')+'</div>';
+    res.innerHTML='<div class="sr-err">'+(e&&e.limit?(e.message||'Daily AI limit reached.'):'Search didn\u2019t go through \u2014 check your connection and tap Search again.')+'</div>';
     console.error(e);
   }finally{
     btn.disabled=false;btn.textContent='Search';

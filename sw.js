@@ -1,4 +1,4 @@
-const VERSION = '20261209-quick-log';
+const VERSION = '20261209-search-fix';
 const CACHE = 'cjf-v' + VERSION;
 
 // Install: skip waiting so new SW activates immediately
