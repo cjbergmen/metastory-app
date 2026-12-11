@@ -4245,10 +4245,22 @@ function _labConfirmHTML(){
   <p style="font-size:11.5px;color:var(--sub);line-height:1.5;margin-top:14px;text-align:center">Need to remove your info? <a href="#" onclick="_labDeleteMine();return false;" style="color:var(--green)">Delete my submitted data</a>.</p>`;
 }
 function _labLastName(){const o=_labOrders.find(x=>x.id===_labLastId);if(o)return (o.fullName||'').split(' ')[0];return (_labForm&&_labForm.fullName)?String(_labForm.fullName).split(' ')[0]:'';}
+// Only says "deleted" once Firestore has confirmed the delete. The rules let
+// the account that submitted an order delete it (submittedBy = its email or uid).
+let _labDeleting=false;
 function _labDeleteMine(){
   if(!_labLastId){_labToast('Nothing to delete here.');return;}
-  if(typeof fbDb!=='undefined'&&fbDb&&!String(_labLastId).startsWith('local-'))fbDb.collection('labOrders').doc(_labLastId).delete().catch(()=>{});
-  _labOrders=_labOrders.filter(o=>o.id!==_labLastId);_labLastId=null;_labToast('Your data was deleted.');_labGo('intro');
+  if(_labDeleting)return;
+  const id=_labLastId;
+  const finish=()=>{_labDeleting=false;_labOrders=_labOrders.filter(o=>o.id!==id);if(_labLastId===id)_labLastId=null;_labToast('Your data was deleted.');_labGo('intro');};
+  if(String(id).startsWith('local-')||typeof fbDb==='undefined'||!fbDb){finish();return;}
+  if(!confirm('Delete the intake you just submitted? This removes your name, contact details and notes from our records.'))return;
+  _labDeleting=true;_labToast('Deleting…');
+  fbDb.collection('labOrders').doc(id).delete().then(finish).catch(err=>{
+    _labDeleting=false;console.warn('lab order delete failed',err);
+    const mail=(typeof SUPPORT_EMAIL!=='undefined'&&SUPPORT_EMAIL)?SUPPORT_EMAIL:'support@metastoryhealth.com';
+    _labToast("Couldn't delete it from here. Email "+mail+" and we'll remove it.");
+  });
 }
 
 /* ---- practitioner order queue ---- */
@@ -4801,8 +4813,43 @@ Biocidin LSF | 5 drops | morning | start day 5" style="width:100%;min-height:96p
    until the practitioner ends it (endedOn).
    Supplements the plan adds carry src:'plan' so they can be swapped out at a
    phase change without touching anything the client added themselves. */
-const CP_CLIENT_CODE='METACLIENT';
-const CP_REDEEM_URL='https://apps.apple.com/redeem?ctx=offercodes&id=6812901357&code='+CP_CLIENT_CODE;
+// The client offer code (an App Store offer code) is not written in this page,
+// because anyone can read the page source. It is kept in the practitioner's own
+// account at users/{uid}/practitioner/clientOffer, which only that account can
+// read under the existing users/{userId} rule, and is typed in on the Client
+// plans screen.
+const CP_REDEEM_BASE='https://apps.apple.com/redeem?ctx=offercodes&id=6812901357&code=';
+let _cpOfferCode='', _cpOfferState='idle'; // idle | loading | ready | error
+function _cpOfferRef(){
+  if(typeof fbDb==='undefined'||!fbDb||typeof fbUser==='undefined'||!fbUser)return null;
+  return fbDb.collection('users').doc(fbUser.uid).collection('practitioner').doc('clientOffer');
+}
+function _cpCleanCode(c){return String(c||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,64);}
+function _cpLoadOffer(){
+  if(_cpOfferState==='loading'||_cpOfferState==='ready')return;
+  const ref=_cpOfferRef();if(!ref)return;
+  _cpOfferState='loading';
+  ref.get().then(d=>{
+    _cpOfferCode=_cpCleanCode(d.exists&&d.data()?d.data().code:'');_cpOfferState='ready';
+    if(curPage==='clientplans'&&!_cpEdit)rClientPlans();
+  }).catch(err=>{console.warn('client offer code',err);_cpOfferState='error';});
+}
+function _cpSaveOffer(){
+  const el=document.getElementById('cp-offer');const code=_cpCleanCode(el?el.value:'');
+  const ref=_cpOfferRef();if(!ref){_labToast('Sign in to save the code.');return;}
+  ref.set({code,updatedAt:Date.now()}).then(()=>{_cpOfferCode=code;_cpOfferState='ready';_labToast(code?'Client offer code saved':'Client offer code cleared');rClientPlans();})
+    .catch(()=>_labToast('Could not save — try again.'));
+}
+function _cpOfferCardHTML(){
+  _cpLoadOffer();
+  const v=_cpOfferState==='loading'||_cpOfferState==='idle'?'':_cpOfferCode;
+  return `<div class="card">
+    <span class="kicker">Client offer code</span>
+    <p style="font-size:12.5px;color:var(--sub);line-height:1.5;margin-top:6px">The App Store offer code that goes in client invites. It's saved to your account only, so it never shows in the app's page source.</p>
+    <input id="cp-offer" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="${_cpOfferState==='loading'?'Loading…':'offer code'}" value="${_labEsc(v)}" style="${_cpTA};margin-top:10px">
+    <button class="btn btn-b btn-f" style="margin-top:10px" onclick="_cpSaveOffer()">Save code</button>
+  </div>`;
+}
 const CP_FLAGS=[['high','High'],['low','Low'],['positive','Positive'],['detected','Detected'],['normal','Normal']];
 let _cpUnsub=null, _cpWatchingEmail='';
 let _cpList=[], _cpListOn=false, _cpEdit=null, _cpPasteFor=-1;
@@ -5237,9 +5284,14 @@ function _cpEndPhase(i){
   ph.endedOn=dk();_cpSave();
 }
 function _cpInviteText(e){
-  return `Your plan is ready in the Metastory Health app.\n\n1. Download the app: https://apps.apple.com/us/app/metastory-health/id6812901357\n2. Sign in with ${_cpEmail(e.email)}. If you use Apple, choose "Share My Email".\n3. Unlock your free access with code ${CP_CLIENT_CODE}: ${CP_REDEEM_URL}\n\nYour supplements, phase guidance and nutrition targets load on their own. Open the Supps tab to see your plan.\n\nNo iPhone? Open https://app.metastoryhealth.com in any browser and sign in with Google using ${_cpEmail(e.email)} — no code needed.`;
+  const code=_cpOfferCode;
+  return `Your plan is ready in the Metastory Health app.\n\n1. Download the app: https://apps.apple.com/us/app/metastory-health/id6812901357\n2. Sign in with ${_cpEmail(e.email)}. If you use Apple, choose "Share My Email".\n3. Unlock your free access with code ${code}: ${CP_REDEEM_BASE}${encodeURIComponent(code)}\n\nYour supplements, phase guidance and nutrition targets load on their own. Open the Supps tab to see your plan.\n\nNo iPhone? Open https://app.metastoryhealth.com in any browser and sign in with Google using ${_cpEmail(e.email)} — no code needed.`;
 }
-function _cpCopyInvite(){_cpCapture();_protoCopy(_cpInviteText(_cpEdit),'Invite copied — paste into a text or email');}
+function _cpCopyInvite(){
+  _cpCapture();
+  if(!_cpOfferCode){_cpLoadOffer();_labToast('Add your client offer code on the Client plans list first.');return;}
+  _protoCopy(_cpInviteText(_cpEdit),'Invite copied — paste into a text or email');
+}
 
 function _cpFieldLbl(t,sub){return `<div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--sub);margin:14px 0 6px">${t}${sub?` <span style="font-weight:400;text-transform:none">${sub}</span>`:''}</div>`;}
 const _cpTA='width:100%;padding:11px;border:1.5px solid var(--border);border-radius:var(--rs);font-size:16px;background:var(--surface2);color:var(--text);font-family:var(--font-sans)';
@@ -5380,6 +5432,7 @@ function rClientPlans(){
       ${ready.length?`<div style="font-size:12px;font-weight:700;color:var(--green);margin-top:6px">Waiting on you: ${_labEsc(ready.map(x=>_cpPName(p,x.i)).join(', '))}</div>`:''}
     </div>`;
   });
+  h+=_cpOfferCardHTML();
   h+=_waCardHTML();
   h+=`<button onclick="goPage('supps')" style="width:100%;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--rs);padding:13px;font-size:14px;font-weight:700;cursor:pointer;margin-top:6px;font-family:var(--font-sans)">← Back</button>`;
   el.innerHTML=h;
@@ -6692,6 +6745,29 @@ const ASSESS_GUT = {
   ]
 };
 
+// Crisis message, shared by Health Detective and the amino acid assessment.
+// Shown whenever someone answers above 0 to "I have had suicidal thoughts."
+const CRISIS_MSG="I'm really glad you said something, and I don't want you to be alone with this. I'm just an automated companion, so please reach out to a person who can be with you right now. In the US you can call or text 988 (Suicide & Crisis Lifeline), any time. If you might act on these feelings, please call 911 or go to your nearest emergency room. You matter, and support is available.";
+const AA_CRISIS_Q='I have had suicidal thoughts.';
+function _aaCrisisKey(){
+  const secs=(typeof ASSESS_AA!=='undefined'&&ASSESS_AA.sections)||[];
+  for(let si=0;si<secs.length;si++){const qi=secs[si].questions.indexOf(AA_CRISIS_Q);if(qi>=0)return 'aa_'+si+'_'+qi;}
+  return null;
+}
+function _aaCrisisFromAnswers(a){const k=_aaCrisisKey();return !!(k&&a&&(+a[k]||0)>0);}
+// True when the saved result, or the answers it came from, show that answer above 0.
+function _aaCrisisFlag(result){
+  if(result&&result.crisis)return true;
+  try{const st=_assessStateGet();const last=st.last&&st.last.aa;if(last&&last.a&&(!result||!result.ts||!last.u||last.u===result.ts))return _aaCrisisFromAnswers(last.a);}catch(e){}
+  return false;
+}
+function _crisisCardHTML(){
+  return `<div role="alert" style="background:rgba(196,112,112,.12);border:1.5px solid #d8a0a0;border-radius:var(--rs);padding:14px 16px;margin:0 0 14px;font-size:13.5px;line-height:1.55;color:var(--text)">
+    <div style="font-weight:700;margin-bottom:4px">You don't have to carry this alone</div>
+    ${CRISIS_MSG}
+  </div>`;
+}
+
 const ASSESS_AA = {
   id: 'aa',
   title: 'Amino Acid Assessment',
@@ -7482,6 +7558,7 @@ function rAssessForm(assess){
           ${[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<button onclick="setAssessAnswer('${key}',${n})" style="min-width:38px;height:44px;flex:1;border-radius:8px;border:1.5px solid ${val===n?'var(--green)':'var(--border)'};background:${val===n?'rgba(171,108,82,.25)':'var(--surface2)'};color:${val===n?'var(--green)':'var(--text)'};font-size:14px;font-weight:${val===n?'700':'500'};cursor:pointer">${n}</button>`).join('')}
         </div>
       </div>`;
+      if(assess.id==='aa'&&q===AA_CRISIS_Q&&(+val||0)>0) h += _crisisCardHTML();
     } else {
       h += `<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);padding:14px;margin-bottom:10px">
         <div style="font-size:13px;line-height:1.5;margin-bottom:10px">${q}</div>
@@ -7590,6 +7667,7 @@ function saveAssessResults(assess){
       .sort((a,b)=>b.v-a.v);
     result.primaryType = over.length ? over[0].t : null;
     result.typesOverThreshold = over.length;
+    result.crisis = _aaCrisisFromAnswers(_assessAnswers);
   }
 
   result.ts = Date.now();
@@ -7628,6 +7706,8 @@ function rAssessResults(assess){
     <button onclick="_assessPage='hub';document.getElementById('page-assess').innerHTML=rAssess()" style="background:none;border:none;color:var(--sub);font-size:22px;cursor:pointer;padding:0">←</button>
     <div style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:7px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${assess.icon}</svg>${assess.title} Results</div>
   </div>`;
+
+  if(assess.id === 'aa' && _aaCrisisFlag(result)) h += _crisisCardHTML();
 
   h += `<div style="background:var(--surface);border:1px solid var(--green);border-radius:var(--rs);padding:16px;margin-bottom:14px;text-align:center">
     <div style="font-size:12px;color:var(--sub);margin-bottom:4px">Completed ${result.date||''}</div>`;
@@ -7904,6 +7984,7 @@ function rAssessInsights(){
 
   // AA Supplement Recommendations section
   if(aaResult){
+    if(_aaCrisisFlag(aaResult)) h += _crisisCardHTML();
     const qualifyingTypes = AA_TYPES.filter(t => (aaResult[t.key]||0) >= t.threshold);
     h += `<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:16px;margin-bottom:14px">
       <div style="font-size:15px;font-weight:700;margin-bottom:4px">Amino Acid Recommendations</div>
@@ -16398,7 +16479,7 @@ async function detSend(forced){
   _detHist.push({role:'user',text:q});_detRender();
   // CRISIS gate (no AI)
   if(CRISIS_RX.test(q)){
-    _detHist.push({role:'assistant',text:"I'm really glad you said something, and I don't want you to be alone with this. I'm just an automated companion, so please reach out to a person who can be with you right now. In the US you can call or text 988 (Suicide & Crisis Lifeline), any time. If you might act on these feelings, please call 911 or go to your nearest emergency room. You matter, and support is available."});
+    _detHist.push({role:'assistant',text:CRISIS_MSG});
     _detRender();return;
   }
   // RED FLAG gate (no AI)

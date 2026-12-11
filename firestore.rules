@@ -10,10 +10,13 @@ service cloud.firestore {
 
     // ── Lab orders (GI-MAP intakes) ──────────────────────────────────────────
     // Anyone (incl. a not-signed-in patient) may CREATE a well-formed order.
-    // Only the practitioner may read, update, or delete orders.
+    // Only the practitioner may read or update orders. The practitioner, or the
+    // signed-in account that submitted an order, may delete it (the app's
+    // "Delete my submitted data" link).
     match /labOrders/{orderId} {
       allow create: if isValidNewOrder();
-      allow read, update, delete: if isPractitioner();
+      allow read, update: if isPractitioner();
+      allow delete: if isPractitioner() || isOrderSubmitter();
     }
 
     // ── Protocol codes (practitioner → client supplement hand-off) ───────────
@@ -69,6 +72,18 @@ service cloud.firestore {
              && request.auth.token.email in ['cjbergmen@gmail.com'];
     }
 
+    // submittedBy holds the submitter's email, or their uid when the account
+    // has no email. Creation checks it against the signed-in account, so only
+    // that account can later match it here.
+    function isOrderSubmitter() {
+      let by = resource.data.get('submittedBy', '');
+      return request.auth != null
+             && by is string && by != ''
+             && (by == request.auth.uid
+                 || (request.auth.token.get('email_verified', false) == true
+                     && by == request.auth.token.get('email', '')));
+    }
+
     function isValidNewOrder() {
       let d = request.resource.data;
       let allowed = ['fullName','email','phone','dob','address1','city','state',
@@ -87,7 +102,11 @@ service cloud.firestore {
         && d.zip is string && d.zip.size() < 12
         && d.concerns is string && d.concerns.size() < 2000
         && d.priceQuoted is number
-        && (d.submittedBy is string);
+        && d.submittedBy is string
+        && (d.submittedBy == ''
+            || (request.auth != null
+                && (d.submittedBy == request.auth.uid
+                    || d.submittedBy == request.auth.token.get('email', ''))));
     }
   }
 }

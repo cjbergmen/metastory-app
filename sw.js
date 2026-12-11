@@ -1,4 +1,4 @@
-const VERSION = '20261209-search-fix';
+const VERSION = '20261211-crisis-offer-labdelete';
 const CACHE = 'cjf-v' + VERSION;
 
 // Install: skip waiting so new SW activates immediately
