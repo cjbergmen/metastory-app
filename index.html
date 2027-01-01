@@ -1084,6 +1084,8 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
   </div>
   <div class="swap-divider"></div>
   <div class="swap-list" id="pg-list"></div>
+  <input type="file" accept="image/*" capture="environment" id="pg-cam-input" style="display:none" onchange="pgImportPhoto(this)">
+  <input type="file" accept="image/*" id="pg-photo-input" style="display:none" onchange="pgImportPhoto(this)">
 </div>
 
 <!-- Workout library: everything you can do today without touching the plan -->
@@ -4166,7 +4168,8 @@ function pgBuild(){
 }
 var _pgMode='list';
 function pgMode(m){_pgMode=m;_pgRender();
-  try{const el=document.getElementById('pg-name');if(el)el.focus();}catch(e){}
+  try{const el=document.getElementById('pg-name');if(el&&m!=='review')el.focus();}catch(e){}
+  try{const l=document.getElementById('pg-list');if(l)l.scrollTop=0;}catch(e){}
 }
 function openPrograms(){
   _pgMode='list';_pgRender();
@@ -4208,6 +4211,13 @@ function _pgRender(){
       +'<button class="btn btn-s" onclick="pgMode(\'list\')">Cancel</button></div>';
     el.innerHTML=h;return;
   }
+  if(_pgMode==='import'){ el.innerHTML=_pgImportHTML(note,field,lab); return; }
+  if(_pgMode==='importing'){
+    el.innerHTML='<div role="status" style="text-align:center;padding:46px 10px"><div style="font-family:var(--font-serif);font-size:20px">Reading it now…</div>'
+      +'<div style="'+note+';margin-top:8px">A web page or photo takes a few seconds. A video can take up to a minute.</div></div>';
+    return;
+  }
+  if(_pgMode==='review'){ el.innerHTML=_pgReviewHTML(note,field,lab); return; }
   if(_pgMode.indexOf('rename:')===0){
     const id=_pgMode.slice(7);
     const cur=id==='__plan'?meta.name:((list.find(function(x){return x.id===id;})||{}).name||'');
@@ -4236,7 +4246,8 @@ function _pgRender(){
       +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">'
       +'<div class="swap-item-name" style="font-family:var(--font-serif);font-size:18px;font-weight:500">'+_pgEsc(p.name)+'</div>'
       +(on?'<div style="flex:none;font-size:11px;font-weight:700;color:var(--green);padding-top:4px">&#10003; This week</div>':'')+'</div>'
-      +'<div style="'+note+'">'+_pgSourceLabel(p.source)+' · '+_pgDayKeys(p.plan).length+' days</div>'
+      +'<div style="'+note+'">'+_pgSourceLabel(p.source)+' · '+_pgDayKeys(p.plan).length+' days'
+      +((p.url&&/^https?:\/\//i.test(p.url))?' · <a href="'+_pgEsc(p.url)+'" target="_blank" rel="noopener noreferrer" style="color:var(--sub)">Source</a>':'')+'</div>'
       +'<div style="font-size:11.5px;color:var(--sub);line-height:1.45;margin-top:4px">'+_pgSummary(p.plan)+'</div>';
     if(_pgMode==='delete:'+p.id){
       h+='<div style="font-size:12.5px;font-weight:600;margin-top:10px">Delete this program? This can\'t be undone.</div>'
@@ -4253,13 +4264,242 @@ function _pgRender(){
     h+='</div>';
   });
   if(list.length<PG_MAX){
-    h+='<div style="display:flex;gap:8px;margin-top:4px">'
+    h+='<button class="btn btn-sm btn-f" style="border:1.5px dashed var(--green);color:var(--green);background:none;min-height:50px;font-size:14px;margin-top:4px" onclick="pgMode(\'import\')">+ Add a workout from a link or photo</button>';
+    h+='<div style="display:flex;gap:8px">'
       +'<button class="btn btn-s btn-sm btn-f" style="border:1.5px dashed var(--green);color:var(--green);background:none" onclick="pgMode(\'build\')">+ Build a new program</button>'
       +'<button class="btn btn-s btn-sm btn-f" style="border:1.5px dashed var(--green);color:var(--green);background:none" onclick="pgMode(\'save\')">+ Save this week</button></div>';
   }
   h+='<div style="'+note+';background:var(--surface2);border-radius:var(--rs);padding:11px 13px;margin-top:4px"><b style="color:var(--text)">Follow this week</b> switches back to your plan next Monday. <b style="color:var(--text)">Make it my plan</b> swaps it with your saved plan, which stays here in My Programs. Every workout you finish counts toward your progress, whichever program it came from.</div>';
   el.innerHTML=h;
 }
+// ── IMPORT A PROGRAM (link, photo or pasted text) ─────────────────────────────
+// The AI only READS the source and returns structure; nothing is saved until the
+// person has seen it on the review screen. A web page that could not actually be
+// opened is treated as a failure rather than letting the model guess a workout.
+var PG_IMP_DAILY=12;
+var _pgImp=null;   // {src,url,name,days:[{dow,name,ex:[{n,tag,i,rest,lib,guess}]}]}
+function _pgLibNames(){
+  var out=[],seen={};
+  try{Object.keys(EX_LIBRARY).forEach(function(k){(EX_LIBRARY[k]||[]).forEach(function(e){if(e&&e.n&&!seen[e.n]){seen[e.n]=1;out.push(e.n);}});});}catch(e){}
+  return out.slice(0,400);
+}
+function _pgImpPrompt(kind){
+  return 'You are reading a workout source ('+kind+') for a fitness app. Extract the workout or training program it contains.\n'
+    +'Reply with ONLY valid JSON, no markdown, in this exact shape:\n'
+    +'{"found":true,"name":"short program title, 40 characters or fewer","days":[{"label":"Day 1","weekday":null,"focus":"e.g. Full Body","exercises":[{"name":"exercise name as the source gives it","libraryMatch":null,"sets":3,"reps":"10","rest":null,"note":"short form cue from the source, or empty"}]}]}\n'
+    +'Rules:\n'
+    +'- Use ONLY what the source actually says or shows. Never invent exercises, days, sets or reps. If sets, reps or rest are not given in the source, use null for them.\n'
+    +'- One entry in "days" per distinct training day or session, in order, 7 at most. A single workout is one day. Skip rest days.\n'
+    +'- "weekday" is "mon","tue","wed","thu","fri","sat" or "sun" only when the source names that weekday, otherwise null.\n'
+    +'- "reps" is a string: "10", "8-12", "30 sec", "AMRAP". "sets" is a whole number or null. For rounds of a circuit, put the rounds in "sets".\n'
+    +'- Leave out warm-up chatter, ads and anything that is not an exercise. 14 exercises per day at most.\n'
+    +'- "libraryMatch": if the exercise is the same movement as one of the names in LIBRARY below, copy that name exactly; otherwise null.\n'
+    +'- If there is no workout in the source, or you could not read it, reply {"found":false,"reason":"one short sentence"}.\n'
+    +'LIBRARY: '+JSON.stringify(_pgLibNames());
+}
+function _pgIsYouTube(u){return /^https?:\/\/((www|m|music)\.)?(youtube\.com\/(watch\?|shorts\/|live\/)|youtu\.be\/)/i.test(u);}
+function _pgImpParse(text){
+  var t=String(text||'').replace(/```json/gi,'').replace(/```/g,'').trim();
+  var a=t.indexOf('{'), b=t.lastIndexOf('}');
+  if(a<0||b<=a)return null;
+  try{return JSON.parse(t.slice(a,b+1));}catch(e){return null;}
+}
+function _pgImpError(msg){var e=new Error(msg);e.friendly=true;return e;}
+async function _pgImpAsk(body){
+  const res=await fetch(GEMINI_WORKER_URL+'/gemini-2.5-flash',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  if(res.status===429)throw _pgImpError("We've hit today's AI limit. Try again a little later.");
+  let data=null;
+  try{data=await res.json();}catch(e){throw _pgImpError('The reader did not answer. Try again.');}
+  if(data&&data.error){
+    const m=JSON.stringify(data.error);
+    if(/limit|quota|429|RESOURCE_EXHAUSTED/i.test(m))throw _pgImpError("We've hit today's AI limit. Try again a little later.");
+    throw _pgImpError('The reader could not open that. Try a photo or paste the text instead.');
+  }
+  return data;
+}
+function _pgImpText(data){
+  const c=data&&data.candidates&&data.candidates[0];
+  if(!c||!c.content||!c.content.parts)return '';
+  return c.content.parts.map(function(p){return p.text||'';}).join('');
+}
+// Turn the model's JSON into the app's own workout objects.
+function _pgImpBuild(j,src,url){
+  if(!j||j.found===false||!Array.isArray(j.days))return null;
+  const WD={sun:0,mon:1,tue:2,wed:3,thu:4,fri:5,sat:6};
+  const COLS=['var(--orange)','var(--blue)','var(--green)','var(--purple)'];
+  const days=[];
+  j.days.slice(0,7).forEach(function(d,idx){
+    const ex=[];
+    (Array.isArray(d&&d.exercises)?d.exercises:[]).slice(0,14).forEach(function(x){
+      const raw=String((x&&x.name)||'').trim().slice(0,70); if(!raw)return;
+      const lib=(x.libraryMatch&&_exByName(String(x.libraryMatch)))||_exByName(raw)||null;
+      const sets=parseInt(x.sets,10)>0?Math.min(parseInt(x.sets,10),12):0;
+      const reps=String(x.reps==null?'':x.reps).trim().slice(0,24);
+      let tag='', guess=false;
+      if(sets&&reps)tag=sets+' × '+reps;
+      else if(sets){tag=sets+' × 10';guess=true;}
+      else if(reps){tag='3 × '+reps;guess=true;}
+      else{tag='3 × 10';guess=true;}
+      const note=String((x.note)||'').trim().slice(0,140);
+      // The same library move twice in one day would share one log: keep the
+      // source's own name for the repeat, numbered if that repeats too.
+      let nm2=lib?lib.n:raw, lib2=lib;
+      if(ex.some(function(q){return q.n===nm2;})){ lib2=null; nm2=raw; let k=2; while(ex.some(function(q){return q.n===nm2;})){nm2=raw.slice(0,64)+' ('+k+')';k++;} }
+      ex.push({n:nm2,tag:tag,i:note||(lib2?lib2.i||'':''),rest:String(x.rest||(lib&&lib.rest)||'60 sec').trim().slice(0,20),
+        muscles:lib?(lib.muscles||''):'',eq:lib?(lib.eq||'bw'):'bw',_lib:!!lib2,_guess:guess,_src:raw});
+    });
+    if(!ex.length)return;
+    const wd=WD[String((d&&d.weekday)||'').toLowerCase().slice(0,3)];
+    const lb=String((d&&d.label)||'').trim(), fc=String((d&&d.focus)||'').trim();
+    let nm=(lb&&fc&&lb.toLowerCase().indexOf(fc.toLowerCase())<0&&fc.toLowerCase().indexOf(lb.toLowerCase())<0)?(lb+' — '+fc):(lb.length>=fc.length?lb:fc);
+    nm=(nm||('Day '+(idx+1))).slice(0,44);
+    if(days.some(function(x){return x.name===nm;}))nm=(nm.slice(0,38)+' ('+(days.length+1)+')');
+    days.push({dow:(wd===undefined?null:wd),name:nm,col:COLS[days.length%COLS.length],ex:ex});
+  });
+  if(!days.length)return null;
+  // Place the days on the week: the source's own weekdays when it names them all
+  // (and they don't collide), otherwise spread evenly.
+  const named=days.every(function(d){return d.dow!==null;})&&(new Set(days.map(function(d){return d.dow;}))).size===days.length;
+  if(!named){
+    const SLOTS={1:[1],2:[1,4],3:[1,3,5],4:[1,2,4,5],5:[1,2,3,4,5],6:[1,2,3,4,5,6],7:[1,2,3,4,5,6,0]};
+    const s=SLOTS[days.length];
+    days.forEach(function(d,i){d.dow=s[i];});
+  }
+  return {src:src,url:url||'',name:String(j.name||'Imported program').trim().slice(0,60)||'Imported program',days:days};
+}
+function _pgImpPlan(imp){
+  const plan={};
+  const label=({link:'a link',photo:'a photo',text:'pasted text'})[imp.src]||'an import';
+  imp.days.forEach(function(d){
+    if(!d.ex.length)return;
+    plan[d.dow]={name:d.name,col:d.col,dur:'~'+Math.max(10,d.ex.length*7)+' min',
+      ex:d.ex.map(function(e){return {n:e.n,eq:e.eq,tag:e.tag,i:e.i,rest:e.rest,muscles:e.muscles};}),
+      info:{role:'Added from '+label+'. Not written by the app, so check it suits you.',goal:'',tip:d.ex.length+' exercise'+(d.ex.length===1?'':'s')+'.'}};
+  });
+  return plan;
+}
+function _pgImpQuotaOk(){
+  const k='_pgImpN_'+dk();
+  const n=parseInt(lsGet(k,'0'),10)||0;
+  if(n>=PG_IMP_DAILY){try{showToast('That is the limit of '+PG_IMP_DAILY+' imports for today.',3500);}catch(e){}return false;}
+  lsSet(k,String(n+1));
+  return true;
+}
+async function _pgImpRun(src,url,makeBody,checkUrl){
+  if(!_pgImpQuotaOk())return;
+  _pgMode='importing';_pgRender();
+  try{
+    const data=await _pgImpAsk(makeBody());
+    if(checkUrl){
+      const c=data&&data.candidates&&data.candidates[0];
+      const m=c&&(c.urlContextMetadata||c.url_context_metadata);
+      const list=(m&&(m.urlMetadata||m.url_metadata))||[];
+      const okUrl=list.some(function(u){return /SUCCESS/i.test(String(u.urlRetrievalStatus||u.url_retrieval_status||''));});
+      if(!okUrl)throw _pgImpError('That page would not open for us. Some sites block it. Take a screenshot and use Choose a photo, or paste the text.');
+    }
+    const j=_pgImpParse(_pgImpText(data));
+    if(!j)throw _pgImpError('We could not make sense of that one. Try a photo or paste the text instead.');
+    if(j.found===false)throw _pgImpError((j.reason?String(j.reason).slice(0,140)+' ':'')+'No workout was found there.');
+    const imp=_pgImpBuild(j,src,url);
+    if(!imp)throw _pgImpError('No exercises were found there. Try a photo or paste the text instead.');
+    _pgImp=imp;_pgMode='review';_pgRender();
+  }catch(e){
+    _pgImp=null;_pgMode='import';_pgRender();
+    const box=document.getElementById('pg-imp-err');
+    if(box){box.style.display='block';box.textContent=(e&&e.friendly)?e.message:'Something went wrong reading that. Check your connection and try again.';}
+  }
+}
+function pgImportLink(){
+  const el=document.getElementById('pg-url');
+  let url=((el&&el.value)||'').trim();
+  if(url&&!/^https?:\/\//i.test(url))url='https://'+url;
+  if(!/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(url)){try{showToast('Paste a full link first');}catch(e){}return;}
+  url=url.slice(0,500);
+  const cfg={temperature:0.1,maxOutputTokens:8192,thinkingConfig:{thinkingBudget:0}};
+  if(_pgIsYouTube(url)){
+    _pgImpRun('link',url,function(){return {contents:[{parts:[{fileData:{fileUri:url}},{text:_pgImpPrompt('a YouTube video: use what is said, shown on screen and written in it')}]}],
+      generationConfig:Object.assign({responseMimeType:'application/json',mediaResolution:'MEDIA_RESOLUTION_LOW'},cfg)};},false);
+  }else{
+    _pgImpRun('link',url,function(){return {contents:[{parts:[{text:_pgImpPrompt('the web page at this address')+'\nPAGE: '+url}]}],tools:[{url_context:{}}],generationConfig:cfg};},true);
+  }
+}
+function pgImportPhoto(input){
+  const file=input&&input.files&&input.files[0]; if(!file)return;
+  input.value='';
+  resizeToB64(file,1600,.9).then(function(r){
+    if(!r||!r.b64){try{showToast('Could not read that photo');}catch(e){}return;}
+    _pgImpRun('photo','',function(){return {contents:[{parts:[{inlineData:{mimeType:'image/jpeg',data:r.b64}},{text:_pgImpPrompt('a photo or screenshot of a workout plan, which may be printed, handwritten or on a whiteboard')}]}],
+      generationConfig:{temperature:0.1,maxOutputTokens:8192,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}};},false);
+  }).catch(function(){try{showToast('Could not read that photo');}catch(e){}});
+}
+function pgImportText(){
+  const el=document.getElementById('pg-text');
+  const txt=((el&&el.value)||'').trim().slice(0,12000);
+  if(txt.length<15){try{showToast('Paste the workout text first');}catch(e){}return;}
+  _pgImpRun('text','',function(){return {contents:[{parts:[{text:_pgImpPrompt('text the person pasted')+'\nSOURCE TEXT:\n'+txt}]}],
+    generationConfig:{temperature:0.1,maxOutputTokens:8192,responseMimeType:'application/json',thinkingConfig:{thinkingBudget:0}}};},false);
+}
+function pgImpRemove(di,ei){
+  if(!_pgImp||!_pgImp.days[di])return;
+  const el=document.getElementById('pg-name'); if(el)_pgImp.name=el.value;
+  _pgImp.days[di].ex.splice(ei,1);
+  if(!_pgImp.days[di].ex.length)_pgImp.days.splice(di,1);
+  if(!_pgImp.days.length){_pgImp=null;_pgMode='import';}
+  _pgRender();
+}
+function pgImpSave(){
+  if(!_pgImp)return;
+  const el=document.getElementById('pg-name');
+  const name=((el&&el.value)||'').trim()||_pgImp.name;
+  const p=pgAdd(name,_pgImpPlan(_pgImp),_pgImp.src,_pgImp.url);
+  if(!p)return;
+  _pgImp=null;_pgMode='list';_pgRender();
+  try{showToast('Saved to My Programs');}catch(e){}
+}
+function _pgImportHTML(note,field,lab){
+  return '<div style="'+note+';padding:2px 0 4px">Bring in a workout from somewhere else. You will see what we found before anything is saved.</div>'
+    +'<div id="pg-imp-err" role="alert" style="display:none;background:var(--surface2);border:1px solid var(--red);border-radius:var(--rs);padding:10px 12px;font-size:12.5px;line-height:1.5;margin-top:6px"></div>'
+    +'<label for="pg-url" style="'+lab+'">Paste a link</label>'
+    +'<div style="display:flex;gap:8px;margin-top:6px"><input id="pg-url" class="fi" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="YouTube or a web page" style="flex:1;min-width:0;padding:11px 12px;font-size:16px">'
+    +'<button class="btn btn-g" style="flex:none" onclick="pgImportLink()">Read it</button></div>'
+    +'<div style="'+lab+'">Or use a photo</div>'
+    +'<div style="display:flex;gap:8px;margin-top:6px">'
+    +'<button class="btn btn-s btn-f" style="border:1px solid var(--green);color:var(--green)" onclick="document.getElementById(\'pg-cam-input\').click()">Take a photo</button>'
+    +'<button class="btn btn-s btn-f" style="border:1px solid var(--green);color:var(--green)" onclick="document.getElementById(\'pg-photo-input\').click()">Choose a photo</button></div>'
+    +'<div style="'+note+';margin-top:6px">A printed plan, a whiteboard, or a screenshot of a post all work.</div>'
+    +'<label for="pg-text" style="'+lab+'">Or paste the text</label>'
+    +'<textarea id="pg-text" class="fi" rows="4" placeholder="Paste a workout here" style="'+field+';resize:vertical;font-family:inherit"></textarea>'
+    +'<div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-s btn-f" style="border:1px solid var(--border)" onclick="pgImportText()">Read the text</button>'
+    +'<button class="btn btn-s" onclick="pgMode(\'list\')">Cancel</button></div>'
+    +'<div style="'+note+';margin-top:10px">Facebook, Instagram and TikTok links usually will not open for us. A screenshot of the post works instead.</div>';
+}
+function _pgReviewHTML(note,field,lab){
+  const imp=_pgImp; if(!imp)return '';
+  const DN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  let total=0, guesses=0, custom=0;
+  imp.days.forEach(function(d){d.ex.forEach(function(e){total++;if(e._guess)guesses++;if(!e._lib)custom++;});});
+  let h='<div class="kicker">Here\'s what we found</div>'
+    +'<label for="pg-name" style="'+lab+';margin-top:8px">Program name</label>'
+    +'<input id="pg-name" class="fi" maxlength="60" value="'+_pgEsc(imp.name)+'" style="'+field+'">'
+    +'<div style="'+note+';margin-top:8px">'+imp.days.length+' day'+(imp.days.length===1?'':'s')+' · '+total+' exercise'+(total===1?'':'s')
+    +(imp.url?' · source link saved with the program':'')+'</div>';
+  imp.days.slice().sort(function(a,b){return ((a.dow+6)%7)-((b.dow+6)%7);}).forEach(function(d){
+    const di=imp.days.indexOf(d);
+    h+='<div style="font-size:12.5px;font-weight:700;margin:14px 0 6px">'+DN[d.dow]+' · '+_pgEsc(d.name)+'</div>';
+    d.ex.forEach(function(e,ei){
+      h+='<div style="background:var(--bg);border:1px solid '+((e._guess||!e._lib)?'var(--green)':'var(--border)')+';border-radius:var(--rs);padding:9px 6px 9px 12px;margin-bottom:6px;display:flex;align-items:center;gap:8px">'
+        +'<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="font-weight:600">'+_pgEsc(e.n)+'</span><span style="flex:none;color:var(--sub)">'+_pgEsc(e.tag)+'</span></div>'
+        +(e._guess?'<div style="font-size:11.5px;color:var(--sub);margin-top:3px">Sets or reps were not given. We filled in a starting point.</div>':'')
+        +(!e._lib?'<div style="font-size:11.5px;color:var(--sub);margin-top:3px">Not in our library, so no how-to guide. Saved as a custom move.</div>':'')
+        +'</div><button aria-label="Remove '+_pgEsc(e.n)+'" onclick="pgImpRemove('+di+','+ei+')" style="flex:none;width:40px;height:40px;background:none;border:none;color:var(--sub);font-size:16px;cursor:pointer">&#10005;</button></div>';
+    });
+  });
+  h+='<div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-g btn-f" onclick="pgImpSave()">Save to My Programs</button>'
+    +'<button class="btn btn-s" style="border:1px solid var(--border);white-space:nowrap" onclick="_pgImp=null;pgMode(\'import\')">Redo</button></div>'
+    +'<div style="'+note+';text-align:center;margin-top:10px">Check the sets and reps before you save. We read it for you, and we can misread it. You can swap or edit any exercise later from the Exercise tab.</div>';
+  return h;
+}
+window.pgImportLink=pgImportLink;window.pgImportPhoto=pgImportPhoto;window.pgImportText=pgImportText;window.pgImpRemove=pgImpRemove;window.pgImpSave=pgImpSave;
 // Card at the top of the Exercise page: what this week is running on.
 function _pgCardHTML(){
   try{

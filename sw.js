@@ -1,4 +1,4 @@
-const VERSION = '20270101-programs';
+const VERSION = '20270101-program-import';
 const CACHE = 'cjf-v' + VERSION;
 
 // Install: skip waiting so new SW activates immediately
