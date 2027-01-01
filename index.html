@@ -1079,7 +1079,7 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
 <div class="swap-sheet" id="pg-sheet">
   <div class="swap-handle"></div>
   <div class="swap-header">
-    <div class="swap-title">My Programs</div>
+    <div class="swap-title">Programs &amp; Workouts</div>
     <button class="swap-close" aria-label="Close" onclick="closePrograms()">&#10005;</button>
   </div>
   <div class="swap-divider"></div>
@@ -3534,6 +3534,7 @@ function _woLibrary(){
   };
   var DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   try{ var base=_basePlan()||{}; for(var i=0;i<7;i++){ if(base[i]) add(base[i], 'Your '+DAYS[i]); } }catch(e){}
+  try{ _pgList().forEach(function(p){ if(_pgIsSingle(p)) add(_pgSingleWo(p), 'Saved by you'); }); }catch(e){}
   try{ Object.keys(WORKOUTS).forEach(function(k){ add(WORKOUTS[k], 'Built in'); }); }catch(e){}
   return out;
 }
@@ -3996,7 +3997,7 @@ function clearWeekAdjust(){
 // Completed workouts count the same whichever program they came from. Each day
 // trained is stamped (wp_<date>) with the program and workout it actually was,
 // so history and the Health Detective stay true after the plan changes.
-var PG_MAX=12;
+var PG_MAX=30;
 function _pgEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function _pgClone(o){return JSON.parse(JSON.stringify(o||{}));}
 function _pgNewId(){return 'pg'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
@@ -4051,7 +4052,8 @@ function _pgStampDay(){
   try{
     const wo=getWO(); if(!wo)return;
     const f=_pgFollowing(viewDate);
-    const v=JSON.stringify({p:f?f.name:_pgMeta().name,w:wo.name||''});
+    const one=(_woOneOff&&_woOneOff.date===viewDate&&_woOneOff.prog)?_woOneOff.prog:'';
+    const v=JSON.stringify({p:one||(f?f.name:_pgMeta().name),w:wo.name||''});
     if(lsGet('wp_'+viewDate,'')!==v)lsSet('wp_'+viewDate,v);
   }catch(e){}
 }
@@ -4109,7 +4111,7 @@ function _pgBeforeRebuild(){
 // Add a program to the library. Used by Save, Build, and (next) link/photo import.
 function pgAdd(name,plan,source,url){
   const list=_pgList();
-  if(list.length>=PG_MAX){try{showToast('You can keep '+PG_MAX+' programs. Delete one to add another.',3500);}catch(e){}return null;}
+  if(list.length>=PG_MAX){try{showToast('You can keep '+PG_MAX+' programs and workouts. Delete one to add another.',3500);}catch(e){}return null;}
   if(!_pgDayKeys(plan).length){try{showToast('That program has no workout days yet');}catch(e){}return null;}
   const p={id:_pgNewId(),name:String(name||'').trim().slice(0,60)||'My program',source:source||'saved',url:url||'',added:Date.now(),plan:_pgClone(plan)};
   list.push(p);
@@ -4119,7 +4121,7 @@ function pgAdd(name,plan,source,url){
 function pgDelete(id){
   _pgSave(_pgList().filter(function(x){return x.id!==id;}));
   _pgMode='list';_pgRender();
-  try{showToast('Program deleted');}catch(e){}
+  try{showToast('Deleted');}catch(e){}
 }
 function pgRenameSave(id){
   const el=document.getElementById('pg-name');
@@ -4132,7 +4134,9 @@ function pgRenameSave(id){
     const list=_pgList();
     const p=list.find(function(x){return x.id===id;});
     if(p){
-      p.name=name;_pgSave(list);
+      p.name=name;
+      if(_pgIsSingle(p)){const w0=_pgSingleWo(p);if(w0)w0.name=name;}
+      _pgSave(list);
       try{const a=JSON.parse(lsGet('_weekAdjust','')||'null');
         if(a&&a.programId===id){a.programName=name;lsSet('_weekAdjust',JSON.stringify(a));_pgDurableWeekAdjust(a);try{fbSyncSettings();}catch(e){}}
       }catch(e){}
@@ -4211,6 +4215,9 @@ function _pgRender(){
       +'<button class="btn btn-s" onclick="pgMode(\'list\')">Cancel</button></div>';
     el.innerHTML=h;return;
   }
+  if(_pgMode.indexOf('view:')===0){ el.innerHTML=_pgViewHTML(_pgMode.slice(5),note); return; }
+  if(_pgMode==='addto'){ el.innerHTML=_pgAddToHTML(note); return; }
+  if(_pgMode.indexOf('saved:')===0){ el.innerHTML=_pgSavedHTML(_pgMode.slice(6),note); return; }
   if(_pgMode==='import'){ el.innerHTML=_pgImportHTML(note,field,lab); return; }
   if(_pgMode==='importing'){
     el.innerHTML='<div role="status" style="text-align:center;padding:46px 10px"><div style="font-family:var(--font-serif);font-size:20px">Reading it now…</div>'
@@ -4227,7 +4234,9 @@ function _pgRender(){
       +'<button class="btn btn-s" onclick="pgMode(\'list\')">Cancel</button></div>';
     el.innerHTML=h;return;
   }
-  h+='<div style="'+note+';padding:2px 0 6px">Pick what you want to follow this week. Your macro targets follow whichever program you are on.</div>';
+  const sec='font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--sub);margin-top:4px';
+  h+='<div style="'+note+';padding:2px 0 2px">Follow a program for the week, or do a single workout whenever you like.</div>'
+    +'<div style="'+sec+'">Programs</div>';
   // The saved plan
   const basePlan=_basePlan();
   h+='<div class="swap-item" style="cursor:default'+(f?'':';border-color:var(--green)')+'">'
@@ -4237,9 +4246,11 @@ function _pgRender(){
     +'<div style="'+note+'">'+_pgSourceLabel(meta.source)+' · '+_pgDayKeys(basePlan).length+' days · your saved plan</div>'
     +'<div style="font-size:11.5px;color:var(--sub);line-height:1.45;margin-top:4px">'+_pgSummary(basePlan)+'</div>'
     +(f?'<button class="btn btn-g btn-sm btn-f" style="margin-top:10px" onclick="pgBackToPlan()">Go back to this plan now</button>':'')
+    +'<button class="btn btn-s btn-sm btn-f" style="border:1px solid var(--border);margin-top:10px" onclick="pgMode(\'view:__plan\')">View workouts · do one today</button>'
     +'<button style="'+link+'" onclick="pgMode(\'rename:__plan\')">Rename</button>'
     +'</div>';
   list.forEach(function(p){
+    if(_pgIsSingle(p))return;
     const on=f&&f.id===p.id;
     const id=_pgEsc(p.id);
     h+='<div class="swap-item" style="cursor:default'+(on?';border-color:var(--green)':'')+'">'
@@ -4258,18 +4269,43 @@ function _pgRender(){
         +(on?'<button class="btn btn-s btn-sm btn-f" onclick="pgBackToPlan()">Stop following</button>'
             :'<button class="btn btn-g btn-sm btn-f" onclick="pgFollowWeek(\''+id+'\')">Follow this week</button>')
         +'<button class="btn btn-s btn-sm btn-f" style="border:1px solid var(--border)" onclick="pgMakePlan(\''+id+'\')">Make it my plan</button></div>'
+        +'<button class="btn btn-s btn-sm btn-f" style="border:1px solid var(--border);margin-top:8px" onclick="pgMode(\'view:'+id+'\')">View workouts · do one today</button>'
         +'<div style="display:flex;gap:18px"><button style="'+link+'" onclick="pgMode(\'rename:'+id+'\')">Rename</button>'
         +'<button style="'+link+'" onclick="pgMode(\'delete:'+id+'\')">Delete</button></div>';
     }
     h+='</div>';
   });
+  const singles=list.filter(_pgIsSingle);
+  if(singles.length){
+    h+='<div style="'+sec+';margin-top:10px">Saved workouts</div>';
+    singles.forEach(function(p){
+      const id=_pgEsc(p.id), k=_pgDayKeys(p.plan)[0], w=p.plan[k];
+      h+='<div class="swap-item" style="cursor:default">'
+        +'<div class="swap-item-name" style="font-family:var(--font-serif);font-size:18px;font-weight:500">'+_pgEsc(p.name)+'</div>'
+        +'<div style="'+note+'">'+_pgEsc(_woLibCount(w))+' · '+_pgSourceLabel(p.source)
+        +((p.url&&/^https?:\/\//i.test(p.url))?' · <a href="'+_pgEsc(p.url)+'" target="_blank" rel="noopener noreferrer" style="color:var(--sub)">Source</a>':'')+'</div>';
+      if(_pgMode==='delete:'+p.id){
+        h+='<div style="font-size:12.5px;font-weight:600;margin-top:10px">Delete this workout? This can\'t be undone.</div>'
+          +'<div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-sm btn-f" style="background:var(--red);color:#fff" onclick="pgDelete(\''+id+'\')">Delete</button>'
+          +'<button class="btn btn-s btn-sm btn-f" onclick="pgMode(\'list\')">Keep it</button></div>';
+      }else{
+        h+='<div style="display:flex;gap:8px;margin-top:10px">'
+          +'<button class="btn btn-g btn-sm btn-f" onclick="pgDoToday(\''+id+'\','+k+')">Do it today</button>'
+          +'<button class="btn btn-s btn-sm btn-f" style="border:1px solid var(--border)" onclick="pgAddStart(\''+id+'\','+k+')">Add to a plan</button></div>'
+          +'<div style="display:flex;gap:18px"><button style="'+link+'" onclick="pgMode(\'view:'+id+'\')">View</button>'
+          +'<button style="'+link+'" onclick="pgMode(\'rename:'+id+'\')">Rename</button>'
+          +'<button style="'+link+'" onclick="pgMode(\'delete:'+id+'\')">Delete</button></div>';
+      }
+      h+='</div>';
+    });
+  }
   if(list.length<PG_MAX){
     h+='<button class="btn btn-sm btn-f" style="border:1.5px dashed var(--green);color:var(--green);background:none;min-height:50px;font-size:14px;margin-top:4px" onclick="pgMode(\'import\')">+ Add a workout from a link or photo</button>';
     h+='<div style="display:flex;gap:8px">'
       +'<button class="btn btn-s btn-sm btn-f" style="border:1.5px dashed var(--green);color:var(--green);background:none" onclick="pgMode(\'build\')">+ Build a new program</button>'
       +'<button class="btn btn-s btn-sm btn-f" style="border:1.5px dashed var(--green);color:var(--green);background:none" onclick="pgMode(\'save\')">+ Save this week</button></div>';
   }
-  h+='<div style="'+note+';background:var(--surface2);border-radius:var(--rs);padding:11px 13px;margin-top:4px"><b style="color:var(--text)">Follow this week</b> switches back to your plan next Monday. <b style="color:var(--text)">Make it my plan</b> swaps it with your saved plan, which stays here in My Programs. Every workout you finish counts toward your progress, whichever program it came from.</div>';
+  h+='<div style="'+note+';background:var(--surface2);border-radius:var(--rs);padding:11px 13px;margin-top:4px"><b style="color:var(--text)">Follow this week</b> switches back to your plan next Monday. <b style="color:var(--text)">Make it my plan</b> swaps it with your saved plan, which stays here in your programs. <b style="color:var(--text)">Saved workouts</b> are single sessions: do one today, or add it to a day in any plan. Every workout you finish counts toward your progress, wherever it came from.</div>';
   el.innerHTML=h;
 }
 // ── IMPORT A PROGRAM (link, photo or pasted text) ─────────────────────────────
@@ -4370,9 +4406,10 @@ function _pgImpBuild(j,src,url){
 function _pgImpPlan(imp){
   const plan={};
   const label=({link:'a link',photo:'a photo',text:'pasted text'})[imp.src]||'an import';
+  const single=imp.days.length===1;
   imp.days.forEach(function(d){
     if(!d.ex.length)return;
-    plan[d.dow]={name:d.name,col:d.col,dur:'~'+Math.max(10,d.ex.length*7)+' min',
+    plan[d.dow]={name:single?(imp.name||d.name):d.name,col:d.col,dur:'~'+Math.max(10,d.ex.length*7)+' min',
       ex:d.ex.map(function(e){return {n:e.n,eq:e.eq,tag:e.tag,i:e.i,rest:e.rest,muscles:e.muscles};}),
       info:{role:'Added from '+label+'. Not written by the app, so check it suits you.',goal:'',tip:d.ex.length+' exercise'+(d.ex.length===1?'':'s')+'.'}};
   });
@@ -4450,14 +4487,17 @@ function pgImpRemove(di,ei){
 function pgImpSave(){
   if(!_pgImp)return;
   const el=document.getElementById('pg-name');
-  const name=((el&&el.value)||'').trim()||_pgImp.name;
+  const name=(((el&&el.value)||'').trim()||_pgImp.name).slice(0,60);
+  _pgImp.name=name;
+  const single=_pgImp.days.length===1;
   const p=pgAdd(name,_pgImpPlan(_pgImp),_pgImp.src,_pgImp.url);
   if(!p)return;
-  _pgImp=null;_pgMode='list';_pgRender();
-  try{showToast('Saved to My Programs');}catch(e){}
+  _pgImp=null;
+  if(single){_pgMode='saved:'+p.id;_pgRender();try{document.getElementById('pg-list').scrollTop=0;}catch(e){}}
+  else{_pgMode='list';_pgRender();try{showToast('Program saved');}catch(e){}}
 }
 function _pgImportHTML(note,field,lab){
-  return '<div style="'+note+';padding:2px 0 4px">Bring in a workout from somewhere else. You will see what we found before anything is saved.</div>'
+  return '<div style="'+note+';padding:2px 0 4px">Bring in a single workout or a whole program. You will see what we found before anything is saved.</div>'
     +'<div id="pg-imp-err" role="alert" style="display:none;background:var(--surface2);border:1px solid var(--red);border-radius:var(--rs);padding:10px 12px;font-size:12.5px;line-height:1.5;margin-top:6px"></div>'
     +'<label for="pg-url" style="'+lab+'">Paste a link</label>'
     +'<div style="display:flex;gap:8px;margin-top:6px"><input id="pg-url" class="fi" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="YouTube or a web page" style="flex:1;min-width:0;padding:11px 12px;font-size:16px">'
@@ -4478,14 +4518,15 @@ function _pgReviewHTML(note,field,lab){
   const DN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   let total=0, guesses=0, custom=0;
   imp.days.forEach(function(d){d.ex.forEach(function(e){total++;if(e._guess)guesses++;if(!e._lib)custom++;});});
-  let h='<div class="kicker">Here\'s what we found</div>'
-    +'<label for="pg-name" style="'+lab+';margin-top:8px">Program name</label>'
+  const single=imp.days.length===1;
+  let h='<div class="kicker">'+(single?'Here\'s the workout we found':'Here\'s the program we found')+'</div>'
+    +'<label for="pg-name" style="'+lab+';margin-top:8px">'+(single?'Workout name':'Program name')+'</label>'
     +'<input id="pg-name" class="fi" maxlength="60" value="'+_pgEsc(imp.name)+'" style="'+field+'">'
-    +'<div style="'+note+';margin-top:8px">'+imp.days.length+' day'+(imp.days.length===1?'':'s')+' · '+total+' exercise'+(total===1?'':'s')
+    +'<div style="'+note+';margin-top:8px">'+(single?'Single workout':(imp.days.length+' days'))+' · '+total+' exercise'+(total===1?'':'s')
     +(imp.url?' · source link saved with the program':'')+'</div>';
   imp.days.slice().sort(function(a,b){return ((a.dow+6)%7)-((b.dow+6)%7);}).forEach(function(d){
     const di=imp.days.indexOf(d);
-    h+='<div style="font-size:12.5px;font-weight:700;margin:14px 0 6px">'+DN[d.dow]+' · '+_pgEsc(d.name)+'</div>';
+    h+=single?'<div style="height:10px"></div>':'<div style="font-size:12.5px;font-weight:700;margin:14px 0 6px">'+DN[d.dow]+' · '+_pgEsc(d.name)+'</div>';
     d.ex.forEach(function(e,ei){
       h+='<div style="background:var(--bg);border:1px solid '+((e._guess||!e._lib)?'var(--green)':'var(--border)')+';border-radius:var(--rs);padding:9px 6px 9px 12px;margin-bottom:6px;display:flex;align-items:center;gap:8px">'
         +'<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:10px;font-size:13px"><span style="font-weight:600">'+_pgEsc(e.n)+'</span><span style="flex:none;color:var(--sub)">'+_pgEsc(e.tag)+'</span></div>'
@@ -4494,12 +4535,170 @@ function _pgReviewHTML(note,field,lab){
         +'</div><button aria-label="Remove '+_pgEsc(e.n)+'" onclick="pgImpRemove('+di+','+ei+')" style="flex:none;width:40px;height:40px;background:none;border:none;color:var(--sub);font-size:16px;cursor:pointer">&#10005;</button></div>';
     });
   });
-  h+='<div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-g btn-f" onclick="pgImpSave()">Save to My Programs</button>'
+  h+='<div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-g btn-f" onclick="pgImpSave()">'+(single?'Save workout':'Save program')+'</button>'
     +'<button class="btn btn-s" style="border:1px solid var(--border);white-space:nowrap" onclick="_pgImp=null;pgMode(\'import\')">Redo</button></div>'
     +'<div style="'+note+';text-align:center;margin-top:10px">Check the sets and reps before you save. We read it for you, and we can misread it. You can swap or edit any exercise later from the Exercise tab.</div>';
   return h;
 }
 window.pgImportLink=pgImportLink;window.pgImportPhoto=pgImportPhoto;window.pgImportText=pgImportText;window.pgImpRemove=pgImpRemove;window.pgImpSave=pgImpSave;
+// ── SINGLE WORKOUTS ───────────────────────────────────────────────────────────
+// Most things people bring in are one session, not a week. Anything saved with
+// exactly one day is treated as a single workout: it is never "followed" as a
+// week. It can be done today, or dropped onto a day of this week, the saved plan
+// or another program. A workout that gets replaced in a plan or program is kept
+// in Saved workouts, so adding one never loses another.
+function _pgIsSingle(p){return !!p&&_pgDayKeys(p.plan).length===1;}
+function _pgSingleWo(p){const k=_pgDayKeys(p.plan);return k.length?p.plan[k[0]]:null;}
+var _pgAddSel=null;   // {id,dow,target}
+function pgAddStart(id,dow){
+  _pgAddSel={id:id,dow:dow,target:null};
+  pgMode('addto');
+}
+function pgAddTarget(t){ if(!_pgAddSel)return; _pgAddSel.target=t; _pgRender(); try{document.getElementById('pg-list').scrollTop=0;}catch(e){} }
+function _pgAddTargetPlan(t){
+  if(t==='week')return {name:'This week',plan:_effectivePlan(viewDate)};
+  if(t==='plan')return {name:_pgMeta().name,plan:_basePlan()};
+  const p=_pgList().find(function(x){return x.id===t;});
+  return p?{name:p.name,plan:p.plan}:null;
+}
+// Keep a replaced workout as a saved single, unless one by that name is already there.
+function _pgStash(list,wo){
+  if(!wo||!wo.name)return false;
+  if(list.some(function(p){return _pgIsSingle(p)&&(p.name===wo.name||(_pgSingleWo(p)||{}).name===wo.name);}))return false;
+  if(list.length>=PG_MAX)return false;
+  list.push({id:_pgNewId(),name:String(wo.name).slice(0,60),source:'saved',url:'',added:Date.now(),plan:{1:_pgClone(wo)}});
+  return true;
+}
+function pgAddApply(d){
+  const sel=_pgAddSel; if(!sel||!sel.target)return;
+  const src=_pgPlanOf(sel.id); if(!src||!src.plan[sel.dow])return;
+  const wo=_pgClone(src.plan[sel.dow]);
+  const DN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  let replaced=null, where='', kept=false;
+  const list=_pgList();
+  if(sel.target==='week'){
+    const plan=_pgClone(_effectivePlan(viewDate));
+    replaced=plan[d]||null; plan[d]=wo;
+    _saveWeekAdjust(plan);
+    where='this week';
+  }else if(sel.target==='plan'){
+    const base=_pgClone(_basePlan());
+    replaced=base[d]||null; base[d]=wo;
+    _durableSaveBasePlan(base);
+    // A manual shift this week sits on top of the saved plan, so show it there too.
+    if(_hasWeekAdjust()&&!_pgFollowing(viewDate)){const wk=_pgClone(_effectivePlan(viewDate));wk[d]=_pgClone(wo);_saveWeekAdjust(wk);}
+    where=_pgMeta().name;
+    if(replaced&&replaced.name!==wo.name)kept=_pgStash(list,replaced);
+    if(kept)_pgSave(list);
+  }else{
+    const p=list.find(function(x){return x.id===sel.target;}); if(!p)return;
+    replaced=p.plan[d]||null; p.plan[d]=wo;
+    if(replaced&&replaced.name!==wo.name)kept=_pgStash(list,replaced);
+    _pgSave(list);
+    const f=_pgFollowing(viewDate);
+    if(f&&f.id===p.id){const wk=_pgClone(_effectivePlan(viewDate));wk[d]=_pgClone(wo);_saveWeekAdjust(wk);}
+    where=p.name;
+  }
+  _pgAddSel=null;_pgMode='list';
+  let msg=(wo.name||'Workout')+' added to '+DN[d]+(sel.target==='week'?' this week.':' in '+where+'.');
+  if(replaced&&replaced.name!==wo.name)msg+=' '+(sel.target==='week'?(replaced.name+' is back next week.'):(kept?(replaced.name+' was kept in Saved workouts.'):''));
+  _pgAfterChange(msg);
+}
+function _pgAddToHTML(note){
+  const sel=_pgAddSel; const src=sel?_pgPlanOf(sel.id):null;
+  if(!sel||!src||!src.plan[sel.dow])return '<div style="'+note+'">That workout is no longer here.</div>';
+  const wo=src.plan[sel.dow];
+  const back='background:none;border:none;padding:8px 0;font-size:12.5px;color:var(--sub);text-decoration:underline;cursor:pointer;font-family:inherit;align-self:flex-start';
+  const row='width:100%;text-align:left;background:var(--bg);border:1.5px solid var(--border);border-radius:var(--rs);padding:12px 13px;cursor:pointer;font-family:inherit;color:var(--text);display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:52px';
+  let h='';
+  if(!sel.target){
+    h+='<button onclick="pgMode(\'list\')" style="'+back+'">&larr; Back</button>'
+      +'<div style="font-family:var(--font-serif);font-size:21px;font-weight:500;line-height:1.2">Add '+_pgEsc(wo.name||'this workout')+' to…</div>'
+      +'<div style="'+note+';margin-top:4px">Choose where it goes. You pick the day next.</div>';
+    const opt=function(t,title,sub){return '<button style="'+row+'" onclick="pgAddTarget(\''+_pgEsc(t)+'\')"><span><span style="display:block;font-size:14px;font-weight:700">'+title+'</span><span style="display:block;font-size:11.5px;color:var(--sub);margin-top:2px">'+sub+'</span></span><span aria-hidden="true" style="color:var(--sub)">&rsaquo;</span></button>';};
+    h+=opt('week','This week only','One day this week. Everything goes back to normal on Monday.');
+    if(sel.id!=='__plan')h+=opt('plan',_pgEsc(_pgMeta().name),'Your saved plan. It stays there every week.');
+    _pgList().forEach(function(p){ if(_pgIsSingle(p)||p.id===sel.id)return; h+=opt(p.id,_pgEsc(p.name),'Another program · '+_pgDayKeys(p.plan).length+' days'); });
+    return h;
+  }
+  const tg=_pgAddTargetPlan(sel.target);
+  if(!tg)return '<div style="'+note+'">That program is no longer here.</div>';
+  const DN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  h+='<button onclick="pgAddTarget(null)" style="'+back+'">&larr; Back</button>'
+    +'<div style="font-family:var(--font-serif);font-size:21px;font-weight:500;line-height:1.2">Which day?</div>'
+    +'<div style="'+note+';margin-top:4px">Adding '+_pgEsc(wo.name||'this workout')+' to <b style="color:var(--text)">'+_pgEsc(tg.name)+'</b>. A rest day becomes a training day, so that day\'s macro targets change with it.</div>';
+  [1,2,3,4,5,6,0].forEach(function(d){
+    const cur=tg.plan[d];
+    h+='<button style="'+row+'" onclick="pgAddApply('+d+')"><span><span style="display:block;font-size:14px;font-weight:700">'+DN[d]+'</span>'
+      +'<span style="display:block;font-size:11.5px;color:var(--sub);margin-top:2px">'+(cur?_pgEsc(cur.name||'Workout'):'Rest day')+'</span></span>'
+      +'<span style="flex:none;font-size:12px;font-weight:700;color:var(--green)">'+(cur?'Replace':'Add')+'</span></button>';
+  });
+  h+='<div style="'+note+';margin-top:4px">'+(sel.target==='week'?'Replacing a day here only lasts this week.':'A workout you replace is kept in Saved workouts, so nothing is lost.')+'</div>';
+  return h;
+}
+function _pgSavedHTML(id,note){
+  const p=_pgList().find(function(x){return x.id===id;});
+  if(!p)return '<div style="'+note+'">Saved.</div>';
+  const k=_pgDayKeys(p.plan)[0], sid=_pgEsc(p.id);
+  return '<div class="kicker">Workout saved</div>'
+    +'<div style="font-family:var(--font-serif);font-size:22px;font-weight:500;line-height:1.2;margin-top:6px">'+_pgEsc(p.name)+'</div>'
+    +'<div style="'+note+';margin-top:4px">It is in Saved workouts now. What would you like to do with it?</div>'
+    +'<button class="btn btn-g btn-f" style="margin-top:14px" onclick="pgDoToday(\''+sid+'\','+k+')">Do it today</button>'
+    +'<button class="btn btn-s btn-f" style="border:1px solid var(--border);margin-top:8px" onclick="pgAddStart(\''+sid+'\','+k+')">Add it to a plan</button>'
+    +'<button class="btn btn-s btn-f" style="margin-top:8px" onclick="pgMode(\'list\')">Not now</button>';
+}
+window.pgAddStart=pgAddStart;window.pgAddTarget=pgAddTarget;window.pgAddApply=pgAddApply;
+// Look inside a program and run one of its workouts today only. This rides on
+// the same one-off mechanism as the Workout library: nothing is written to the
+// saved plan or to the week, so tomorrow is untouched.
+function _pgPlanOf(id){
+  if(id==='__plan')return {name:_pgMeta().name,plan:_basePlan()};
+  const p=_pgList().find(function(x){return x.id===id;});
+  return p?{name:p.name,plan:p.plan}:null;
+}
+function pgDoToday(id,dow){
+  const g=_pgPlanOf(id); if(!g||!g.plan[dow])return;
+  _woOneOff={date:viewDate,wo:_pgClone(g.plan[dow]),prog:g.name};
+  _woPendingSwaps={};_woSwapFrom={};
+  try{lsSet('wd_'+viewDate,'0');}catch(e){}
+  closePrograms();
+  try{goPage('workout');}catch(e){}
+  try{rWorkout();}catch(e){}
+  try{showToast('Just for today. Your week is unchanged.',3000);}catch(e){}
+}
+function _pgViewHTML(id,note){
+  const g=_pgPlanOf(id);
+  if(!g)return '<div style="'+note+'">That program is no longer here.</div>';
+  const DN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const sid=_pgEsc(id);
+  let h='<button onclick="pgMode(\'list\')" style="background:none;border:none;padding:8px 0;font-size:12.5px;color:var(--sub);text-decoration:underline;cursor:pointer;font-family:inherit;align-self:flex-start">&larr; All programs</button>'
+    +'<div style="font-family:var(--font-serif);font-size:22px;font-weight:500;line-height:1.2">'+_pgEsc(g.name)+'</div>'
+    +'<div style="'+note+';margin-top:4px">'+(_pgDayKeys(g.plan).length===1?'Doing it today does not change your week or your plan.':'Look through the workouts. Doing one today does not change your week or your plan.')+'</div>';
+  const _one=_pgDayKeys(g.plan).length===1;
+  _pgDayKeys(g.plan).forEach(function(d){
+    const w=g.plan[d];
+    const rows=(w.ex||w.moves||w.phases||[]);
+    h+='<div class="swap-item" style="cursor:default;margin-top:10px">'
+      +(_one?'':'<div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--sub)">'+DN[d]+'</div>')
+      +'<div class="swap-item-name" style="margin-top:3px">'+_pgEsc(w.name||'Workout')+'</div>'
+      +'<div style="font-size:11.5px;color:var(--sub)">'+_pgEsc(_woLibCount(w))+(w.dur?' · '+_pgEsc(w.dur):'')+'</div>';
+    if(rows.length){
+      h+='<div style="margin-top:8px;border-top:0.5px solid var(--border)">';
+      rows.forEach(function(e){
+        const nm=(e&&(e.n||e.name||e.title))||(typeof e==='string'?e:'');
+        if(!nm)return;
+        const tg=(e&&(e.tag||e.dur))||'';
+        h+='<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border);font-size:12.5px">'
+          +'<span>'+_pgEsc(nm)+'</span><span style="flex:none;color:var(--sub)">'+_pgEsc(tg)+'</span></div>';
+      });
+      h+='</div>';
+    }
+    h+='<div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-g btn-sm btn-f" onclick="pgDoToday(\''+sid+'\','+d+')">Do it today</button>'
+      +'<button class="btn btn-s btn-sm btn-f" style="border:1px solid var(--border)" onclick="pgAddStart(\''+sid+'\','+d+')">Add to a plan</button></div></div>';
+  });
+  return h;
+}
+window.pgDoToday=pgDoToday;
 // Card at the top of the Exercise page: what this week is running on.
 function _pgCardHTML(){
   try{
