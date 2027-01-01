@@ -1074,6 +1074,18 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--f
   </div>
 </div>
 
+<!-- My Programs: whole-week programs to choose between -->
+<div class="swap-overlay" id="pg-overlay" onclick="closePrograms()"></div>
+<div class="swap-sheet" id="pg-sheet">
+  <div class="swap-handle"></div>
+  <div class="swap-header">
+    <div class="swap-title">My Programs</div>
+    <button class="swap-close" aria-label="Close" onclick="closePrograms()">&#10005;</button>
+  </div>
+  <div class="swap-divider"></div>
+  <div class="swap-list" id="pg-list"></div>
+</div>
+
 <!-- Workout library: everything you can do today without touching the plan -->
 <div class="swap-overlay" id="wolib-overlay" onclick="closeWoLibrary()"></div>
 <div class="swap-sheet" id="wolib-sheet">
@@ -1189,7 +1201,7 @@ function lsSet(k,v){
   return _r;
 }
 var _daySyncOff=false;
-const SYNC_DAY_PREFIXES=['supptk_','pvlog_','stress_','wd_','rest_','restdone_','wind_','pcdone_','bs_','bshk_','hkx_','routedone_','bm_','listen_'];
+const SYNC_DAY_PREFIXES=['supptk_','pvlog_','stress_','wd_','rest_','restdone_','wind_','pcdone_','bs_','bshk_','hkx_','routedone_','bm_','listen_','wp_'];
 function fbSyncDayMisc(k,v){
   if(_daySyncOff||!fbUser||!fbDb)return;
   var pref=null;for(var i=0;i<SYNC_DAY_PREFIXES.length;i++){if(k.indexOf(SYNC_DAY_PREFIXES[i])===0){pref=SYNC_DAY_PREFIXES[i];break;}}
@@ -1463,6 +1475,8 @@ function fbSyncSettings(){
     try { const df=lsGet('_detFlags',''); if(df) settings.detFlags=JSON.parse(df); } catch(e){}
     try { const np=lsGet('_notifPrefs',''); if(np) settings.notifPrefs=JSON.parse(np); } catch(e){}
     try { const cw=lsGet('_customWorkouts',''); if(cw) settings.customWorkouts=JSON.parse(cw); } catch(e){}
+    try { const pg=lsGet('_programs',''); if(pg){ const pga=JSON.parse(pg); if(Array.isArray(pga)) settings.programs=pga; } } catch(e){}
+    try { const pm=lsGet('_planMeta',''); if(pm) settings.planMeta=JSON.parse(pm); } catch(e){}
     try { const mo=lsGet('_maxOv',''); if(mo) settings.maxOverrides=JSON.parse(mo); } catch(e){}
     try { const wa=lsGet('_weekAdjust',''); if(wa) settings.weekAdjust=JSON.parse(wa); } catch(e){}
     try { const aw=lsGet('_aiWeekly',''); if(aw) settings.aiWeekly=JSON.parse(aw); } catch(e){}
@@ -1611,6 +1625,8 @@ async function fbPullAll(){
         if(s.detFlags) lsSet('_detFlags', JSON.stringify(s.detFlags));
         if(s.notifPrefs) lsSet('_notifPrefs', JSON.stringify(s.notifPrefs));
         if(s.customWorkouts) lsSet('_customWorkouts', JSON.stringify(s.customWorkouts));
+        if(Array.isArray(s.programs)) lsSet('_programs', JSON.stringify(s.programs));
+        if(s.planMeta && s.planMeta.name) lsSet('_planMeta', JSON.stringify(s.planMeta));
         if(s.maxOverrides) lsSet('_maxOv', JSON.stringify(s.maxOverrides));
         if(s.weekAdjust) lsSet('_weekAdjust', JSON.stringify(s.weekAdjust));
         if(s.aiWeekly) lsSet('_aiWeekly', JSON.stringify(s.aiWeekly));
@@ -2411,7 +2427,7 @@ let _swapCandidates=[]; // current list of swap options shown in modal
 let _preChoice=null; // tracks warmup choice for the current day view
 
 function getWL(date){try{return JSON.parse(lsGet('wl_'+(date||viewDate),'[]'))}catch(e){return[]}}
-function putWL(data){lsSet('wl_'+viewDate,JSON.stringify(data));_touch('wl_'+viewDate);fbSyncWorkoutLog(viewDate,data);}
+function putWL(data){lsSet('wl_'+viewDate,JSON.stringify(data));_touch('wl_'+viewDate);fbSyncWorkoutLog(viewDate,data);try{if(data&&data.length)_pgStampDay();}catch(e){}}
 
 function getUsername(){return lsGet('_username','')}
 function saveUsername(){
@@ -3947,18 +3963,320 @@ function _weekAdjustFor(dstr){
 function _effectivePlan(dstr){ return _weekAdjustFor(dstr)||_basePlan(); }
 function _hasWeekAdjust(){ return !!_weekAdjustFor(viewDate); }
 // Persist a one-week adjustment for the CURRENT view's week (never touches the saved plan).
-function _saveWeekAdjust(plan){
-  lsSet('_weekAdjust',JSON.stringify({week:_weekKeyFor(viewDate),plan:plan}));
+function _saveWeekAdjust(plan,prog){
+  // A shift or move made while following a program stays tagged with that program.
+  const f=prog||_pgFollowing(viewDate);
+  const rec={week:_weekKeyFor(viewDate),plan:plan,programId:f?f.id:'',programName:f?f.name:''};
+  lsSet('_weekAdjust',JSON.stringify(rec));
+  _pgDurableWeekAdjust(rec);
   try{fbSyncSettings();}catch(e){}
 }
 // Drop this week's adjustment → snap straight back to the saved plan.
 function clearWeekAdjust(){
   if(!_hasWeekAdjust()){try{showToast('Already on your plan');}catch(e){}return;}
   lsSet('_weekAdjust','');
+  _pgDurableWeekAdjust(null);
   try{fbSyncSettings();}catch(e){}
   try{showToast('Back to your plan ↩');}catch(e){}
   try{if(typeof rWorkout==='function')rWorkout();}catch(e){}
 }
+// ── MY PROGRAMS ───────────────────────────────────────────────────────────────
+// A person can keep more than one whole-week program and choose between them.
+//   • The saved plan (_customWorkouts) stays the single source of truth. Its name
+//     and origin live beside it in _planMeta.
+//   • Every other program lives in _programs (an ARRAY, so the settings merge
+//     replaces it whole — a map there could never lose a deleted program).
+//   • "Follow this week" writes the program into the existing one-week
+//     adjustment, tagged with the program, so it reverts by itself on Monday and
+//     nutrition, shift and move all keep working on top of it.
+//   • "Make it my plan" swaps the program with the saved plan; the old plan goes
+//     into the library, so nothing is ever lost.
+// Completed workouts count the same whichever program they came from. Each day
+// trained is stamped (wp_<date>) with the program and workout it actually was,
+// so history and the Health Detective stay true after the plan changes.
+var PG_MAX=12;
+function _pgEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function _pgClone(o){return JSON.parse(JSON.stringify(o||{}));}
+function _pgNewId(){return 'pg'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+function _pgList(){
+  try{const a=JSON.parse(lsGet('_programs','[]')||'[]');
+    return Array.isArray(a)?a.filter(function(p){return p&&p.id&&p.name&&p.plan&&typeof p.plan==='object';}):[];
+  }catch(e){return [];}
+}
+function _pgSave(list){
+  lsSet('_programs',JSON.stringify(list||[]));
+  try{fbSyncSettings();}catch(e){}
+}
+function _pgMeta(){
+  try{const m=JSON.parse(lsGet('_planMeta','')||'null');if(m&&m.name)return m;}catch(e){}
+  return {id:'',name:'Your Metastory Plan',source:'app',url:'',added:0};
+}
+function _pgSetMeta(m){
+  // Always the same five keys: a settings merge can add or update a key but
+  // never remove one, so a key left out would linger from the previous plan.
+  lsSet('_planMeta',JSON.stringify({id:m.id||'',name:m.name||'Your Metastory Plan',source:m.source||'app',url:m.url||'',added:m.added||0}));
+}
+function _pgDayKeys(plan){
+  return Object.keys(plan||{}).map(Number).filter(function(n){return !isNaN(n)&&n>=0&&n<=6&&plan[n];}).sort(function(a,b){return ((a+6)%7)-((b+6)%7);});
+}
+function _pgSourceLabel(src){
+  return ({app:'Built for you',built:'Built in the app',saved:'Saved by you',link:'Added from a link',photo:'Added from a photo',text:'Added from text'})[src]||'Saved by you';
+}
+function _pgSummary(plan){
+  var DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  return _pgDayKeys(plan).map(function(d){return DN[d]+' '+_pgEsc((plan[d].name||'Workout').split(' — ')[0]);}).join(' · ');
+}
+// The program being followed for dstr's week, or null when that week is on the saved plan.
+function _pgFollowing(dstr){
+  try{const a=JSON.parse(lsGet('_weekAdjust','')||'null');
+    if(a&&a.week===_weekKeyFor(dstr||viewDate)&&a.programId)return {id:a.programId,name:a.programName||'Program'};
+  }catch(e){}
+  return null;
+}
+// Replace (not merge) the cloud copy of the one-week adjustment, so a cleared or
+// changed week can't be resurrected by stale keys on another device.
+function _pgDurableWeekAdjust(rec){
+  try{
+    if(typeof fbUser!=='undefined'&&fbUser&&typeof fbDb!=='undefined'&&fbDb){
+      const FV=(window.firebase&&firebase.firestore)?firebase.firestore.FieldValue:null;
+      if(!rec&&!FV)return;
+      fbDb.collection('users').doc(fbUser.uid).update({'settings.weekAdjust':rec||FV.delete()}).catch(function(){});
+    }
+  }catch(e){}
+}
+// Record which program and workout a trained day really was.
+function _pgStampDay(){
+  try{
+    const wo=getWO(); if(!wo)return;
+    const f=_pgFollowing(viewDate);
+    const v=JSON.stringify({p:f?f.name:_pgMeta().name,w:wo.name||''});
+    if(lsGet('wp_'+viewDate,'')!==v)lsSet('wp_'+viewDate,v);
+  }catch(e){}
+}
+function _pgStampFor(key){
+  try{const s=JSON.parse(lsGet('wp_'+key,'')||'null');if(s&&typeof s==='object')return s;}catch(e){}
+  return null;
+}
+function _pgAfterChange(msg){
+  _woOneOff=null;_woPendingSwaps={};_woSwapFrom={};
+  try{refresh();}catch(e){try{rWorkout();}catch(_){}}
+  try{_pgRender();}catch(e){}
+  if(msg){try{showToast(msg,3200);}catch(e){}}
+}
+function pgFollowWeek(id){
+  const p=_pgList().find(function(x){return x.id===id;}); if(!p)return;
+  _saveWeekAdjust(_pgClone(p.plan),{id:p.id,name:p.name});
+  closePrograms();
+  _pgAfterChange('Following '+p.name+' this week. Your plan is back Monday.');
+}
+function pgBackToPlan(){
+  lsSet('_weekAdjust','');
+  _pgDurableWeekAdjust(null);
+  try{fbSyncSettings();}catch(e){}
+  closePrograms();
+  _pgAfterChange('Back to '+_pgMeta().name);
+}
+function pgMakePlan(id){
+  const list=_pgList();
+  const i=list.findIndex(function(x){return x.id===id;}); if(i<0)return;
+  const p=list[i], meta=_pgMeta();
+  const old={id:meta.id||_pgNewId(),name:meta.name,source:meta.source||'app',url:meta.url||'',added:meta.added||Date.now(),plan:_pgClone(_basePlan())};
+  list.splice(i,1);
+  list.unshift(old);
+  _pgSetMeta({id:p.id,name:p.name,source:p.source||'saved',url:p.url||'',added:p.added||Date.now()});
+  lsSet('_weekAdjust','');
+  _pgDurableWeekAdjust(null);
+  _durableSaveBasePlan(_pgClone(p.plan));
+  _pgSave(list);
+  closePrograms();
+  _pgAfterChange(p.name+' is now your plan. '+old.name+' is saved in My Programs.');
+}
+// The plan builder is about to overwrite the saved plan. If that plan came from
+// somewhere other than the builder, keep it in the library first.
+function _pgBeforeRebuild(){
+  try{
+    const meta=_pgMeta();
+    if(meta.source&&meta.source!=='app'&&lsGet('_customWorkouts','')){
+      const list=_pgList();
+      list.unshift({id:meta.id||_pgNewId(),name:meta.name,source:meta.source,url:meta.url||'',added:meta.added||Date.now(),plan:_pgClone(_basePlan())});
+      lsSet('_programs',JSON.stringify(list.slice(0,PG_MAX)));
+    }
+    _pgSetMeta({id:'',name:'Your Metastory Plan',source:'app',url:'',added:Date.now()});
+  }catch(e){}
+}
+// Add a program to the library. Used by Save, Build, and (next) link/photo import.
+function pgAdd(name,plan,source,url){
+  const list=_pgList();
+  if(list.length>=PG_MAX){try{showToast('You can keep '+PG_MAX+' programs. Delete one to add another.',3500);}catch(e){}return null;}
+  if(!_pgDayKeys(plan).length){try{showToast('That program has no workout days yet');}catch(e){}return null;}
+  const p={id:_pgNewId(),name:String(name||'').trim().slice(0,60)||'My program',source:source||'saved',url:url||'',added:Date.now(),plan:_pgClone(plan)};
+  list.push(p);
+  _pgSave(list);
+  return p;
+}
+function pgDelete(id){
+  _pgSave(_pgList().filter(function(x){return x.id!==id;}));
+  _pgMode='list';_pgRender();
+  try{showToast('Program deleted');}catch(e){}
+}
+function pgRenameSave(id){
+  const el=document.getElementById('pg-name');
+  const name=((el&&el.value)||'').trim().slice(0,60);
+  if(!name){try{showToast('Give it a name first');}catch(e){}return;}
+  if(id==='__plan'){
+    const m=_pgMeta();m.name=name;_pgSetMeta(m);
+    try{fbSyncSettings();}catch(e){}
+  }else{
+    const list=_pgList();
+    const p=list.find(function(x){return x.id===id;});
+    if(p){
+      p.name=name;_pgSave(list);
+      try{const a=JSON.parse(lsGet('_weekAdjust','')||'null');
+        if(a&&a.programId===id){a.programName=name;lsSet('_weekAdjust',JSON.stringify(a));_pgDurableWeekAdjust(a);try{fbSyncSettings();}catch(e){}}
+      }catch(e){}
+    }
+  }
+  _pgMode='list';
+  _pgAfterChange('');
+}
+function pgSaveCurrent(){
+  const el=document.getElementById('pg-name');
+  const name=((el&&el.value)||'').trim();
+  if(!name){try{showToast('Give it a name first');}catch(e){}return;}
+  const p=pgAdd(name,_effectivePlan(viewDate),'saved','');
+  if(!p)return;
+  _pgMode='list';_pgRender();
+  try{showToast('Saved to My Programs');}catch(e){}
+}
+function pgBuild(){
+  const g=function(id){const e=document.getElementById(id);return e?e.value:'';};
+  const name=(g('pg-name')||'').trim();
+  if(!name){try{showToast('Give it a name first');}catch(e){}return;}
+  let prof={};
+  try{prof=JSON.parse(lsGet('_userProfile','{}')||'{}')||{};}catch(e){}
+  const p=Object.assign({},prof,{goal:g('pg-goal')||'muscle',days:parseInt(g('pg-days'),10)||3,equipment:g('pg-equip')||'gym'});
+  delete p.dayList; delete p.equipmentOther; delete p._generatedPlan; delete p._progress;
+  let plan=null;
+  try{plan=buildPersonalizedPlan(p);}catch(e){plan=null;}
+  if(!plan||!_pgDayKeys(plan).length){try{showToast('Could not build that one. Try different options.');}catch(e){}return;}
+  const added=pgAdd(name,plan,'built','');
+  if(!added)return;
+  _pgMode='list';_pgRender();
+  try{showToast('Added to My Programs');}catch(e){}
+}
+var _pgMode='list';
+function pgMode(m){_pgMode=m;_pgRender();
+  try{const el=document.getElementById('pg-name');if(el)el.focus();}catch(e){}
+}
+function openPrograms(){
+  _pgMode='list';_pgRender();
+  document.getElementById('pg-overlay').classList.add('open');
+  document.getElementById('pg-sheet').classList.add('open');
+}
+function closePrograms(){
+  var o=document.getElementById('pg-overlay');if(o)o.classList.remove('open');
+  var s=document.getElementById('pg-sheet');if(s)s.classList.remove('open');
+}
+function _pgRender(){
+  const el=document.getElementById('pg-list'); if(!el)return;
+  const list=_pgList(), meta=_pgMeta(), f=_pgFollowing(viewDate);
+  const note='font-size:12px;color:var(--sub);line-height:1.5';
+  const field='width:100%;padding:11px 12px;font-size:16px;margin-top:6px';
+  const lab='font-size:12px;font-weight:700;margin-top:12px;display:block';
+  const link='background:none;border:none;padding:10px 0;font-size:12px;color:var(--sub);text-decoration:underline;cursor:pointer;font-family:inherit';
+  let h='';
+  if(_pgMode==='save'){
+    h+='<div style="'+note+';padding:2px 0 4px">Saves the week you are looking at as its own program, so you can come back to it any time.</div>'
+      +'<label for="pg-name" style="'+lab+'">Program name</label>'
+      +'<input id="pg-name" class="fi" maxlength="60" placeholder="e.g. Travel week" style="'+field+'">'
+      +'<div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-g btn-f" onclick="pgSaveCurrent()">Save program</button>'
+      +'<button class="btn btn-s" onclick="pgMode(\'list\')">Cancel</button></div>';
+    el.innerHTML=h;return;
+  }
+  if(_pgMode==='build'){
+    const opt=function(v,t,sel){return '<option value="'+v+'"'+(sel?' selected':'')+'>'+t+'</option>';};
+    h+='<div style="'+note+';padding:2px 0 4px">Builds a second program from your profile. Your current plan stays exactly as it is.</div>'
+      +'<label for="pg-name" style="'+lab+'">Program name</label>'
+      +'<input id="pg-name" class="fi" maxlength="60" placeholder="e.g. Home dumbbell week" style="'+field+'">'
+      +'<label for="pg-goal" style="'+lab+'">Goal</label>'
+      +'<select id="pg-goal" class="fi" style="'+field+'">'+opt('muscle','Build muscle',1)+opt('strength','Get stronger')+opt('fat_loss','Lose fat')+opt('fitness','General fitness')+'</select>'
+      +'<label for="pg-days" style="'+lab+'">Days a week</label>'
+      +'<select id="pg-days" class="fi" style="'+field+'">'+opt('2','2 days')+opt('3','3 days',1)+opt('4','4 days')+opt('5','5 days')+opt('6','6 days')+'</select>'
+      +'<label for="pg-equip" style="'+lab+'">Equipment</label>'
+      +'<select id="pg-equip" class="fi" style="'+field+'">'+opt('gym','Full gym',1)+opt('home_gym','Home gym with barbell')+opt('dumbbells','Dumbbells only')+opt('bodyweight','Bodyweight only')+'</select>'
+      +'<div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-g btn-f" onclick="pgBuild()">Build program</button>'
+      +'<button class="btn btn-s" onclick="pgMode(\'list\')">Cancel</button></div>';
+    el.innerHTML=h;return;
+  }
+  if(_pgMode.indexOf('rename:')===0){
+    const id=_pgMode.slice(7);
+    const cur=id==='__plan'?meta.name:((list.find(function(x){return x.id===id;})||{}).name||'');
+    h+='<label for="pg-name" style="'+lab+'">Program name</label>'
+      +'<input id="pg-name" class="fi" maxlength="60" value="'+_pgEsc(cur)+'" style="'+field+'">'
+      +'<div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-g btn-f" onclick="pgRenameSave(\''+_pgEsc(id)+'\')">Save name</button>'
+      +'<button class="btn btn-s" onclick="pgMode(\'list\')">Cancel</button></div>';
+    el.innerHTML=h;return;
+  }
+  h+='<div style="'+note+';padding:2px 0 6px">Pick what you want to follow this week. Your macro targets follow whichever program you are on.</div>';
+  // The saved plan
+  const basePlan=_basePlan();
+  h+='<div class="swap-item" style="cursor:default'+(f?'':';border-color:var(--green)')+'">'
+    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">'
+    +'<div class="swap-item-name" style="font-family:var(--font-serif);font-size:18px;font-weight:500">'+_pgEsc(meta.name)+'</div>'
+    +(f?'':'<div style="flex:none;font-size:11px;font-weight:700;color:var(--green);padding-top:4px">&#10003; Following</div>')+'</div>'
+    +'<div style="'+note+'">'+_pgSourceLabel(meta.source)+' · '+_pgDayKeys(basePlan).length+' days · your saved plan</div>'
+    +'<div style="font-size:11.5px;color:var(--sub);line-height:1.45;margin-top:4px">'+_pgSummary(basePlan)+'</div>'
+    +(f?'<button class="btn btn-g btn-sm btn-f" style="margin-top:10px" onclick="pgBackToPlan()">Go back to this plan now</button>':'')
+    +'<button style="'+link+'" onclick="pgMode(\'rename:__plan\')">Rename</button>'
+    +'</div>';
+  list.forEach(function(p){
+    const on=f&&f.id===p.id;
+    const id=_pgEsc(p.id);
+    h+='<div class="swap-item" style="cursor:default'+(on?';border-color:var(--green)':'')+'">'
+      +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">'
+      +'<div class="swap-item-name" style="font-family:var(--font-serif);font-size:18px;font-weight:500">'+_pgEsc(p.name)+'</div>'
+      +(on?'<div style="flex:none;font-size:11px;font-weight:700;color:var(--green);padding-top:4px">&#10003; This week</div>':'')+'</div>'
+      +'<div style="'+note+'">'+_pgSourceLabel(p.source)+' · '+_pgDayKeys(p.plan).length+' days</div>'
+      +'<div style="font-size:11.5px;color:var(--sub);line-height:1.45;margin-top:4px">'+_pgSummary(p.plan)+'</div>';
+    if(_pgMode==='delete:'+p.id){
+      h+='<div style="font-size:12.5px;font-weight:600;margin-top:10px">Delete this program? This can\'t be undone.</div>'
+        +'<div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-sm btn-f" style="background:var(--red);color:#fff" onclick="pgDelete(\''+id+'\')">Delete</button>'
+        +'<button class="btn btn-s btn-sm btn-f" onclick="pgMode(\'list\')">Keep it</button></div>';
+    }else{
+      h+='<div style="display:flex;gap:8px;margin-top:10px">'
+        +(on?'<button class="btn btn-s btn-sm btn-f" onclick="pgBackToPlan()">Stop following</button>'
+            :'<button class="btn btn-g btn-sm btn-f" onclick="pgFollowWeek(\''+id+'\')">Follow this week</button>')
+        +'<button class="btn btn-s btn-sm btn-f" style="border:1px solid var(--border)" onclick="pgMakePlan(\''+id+'\')">Make it my plan</button></div>'
+        +'<div style="display:flex;gap:18px"><button style="'+link+'" onclick="pgMode(\'rename:'+id+'\')">Rename</button>'
+        +'<button style="'+link+'" onclick="pgMode(\'delete:'+id+'\')">Delete</button></div>';
+    }
+    h+='</div>';
+  });
+  if(list.length<PG_MAX){
+    h+='<div style="display:flex;gap:8px;margin-top:4px">'
+      +'<button class="btn btn-s btn-sm btn-f" style="border:1.5px dashed var(--green);color:var(--green);background:none" onclick="pgMode(\'build\')">+ Build a new program</button>'
+      +'<button class="btn btn-s btn-sm btn-f" style="border:1.5px dashed var(--green);color:var(--green);background:none" onclick="pgMode(\'save\')">+ Save this week</button></div>';
+  }
+  h+='<div style="'+note+';background:var(--surface2);border-radius:var(--rs);padding:11px 13px;margin-top:4px"><b style="color:var(--text)">Follow this week</b> switches back to your plan next Monday. <b style="color:var(--text)">Make it my plan</b> swaps it with your saved plan, which stays here in My Programs. Every workout you finish counts toward your progress, whichever program it came from.</div>';
+  el.innerHTML=h;
+}
+// Card at the top of the Exercise page: what this week is running on.
+function _pgCardHTML(){
+  try{
+    const f=_pgFollowing(viewDate), meta=_pgMeta();
+    const n=_pgDayKeys(_effectivePlan(viewDate)).length;
+    const sub=f?('This week only · back to '+_pgEsc(meta.name)+' Monday'):(_pgSourceLabel(meta.source)+' · '+n+' day'+(n===1?'':'s')+' a week');
+    return '<div class="card" onclick="openPrograms()" style="border:1.5px solid var(--green);cursor:pointer;display:flex;align-items:center;gap:12px;margin-bottom:12px">'
+      +'<div style="flex:1;min-width:0"><div class="kicker">This week\'s program</div>'
+      +'<div style="font-family:var(--font-serif);font-size:20px;font-weight:500;line-height:1.2;margin-top:4px">'+_pgEsc(f?f.name:meta.name)+'</div>'
+      +'<div style="font-size:11.5px;color:var(--sub);margin-top:3px;line-height:1.4">'+sub+'</div></div>'
+      +'<button class="btn btn-g btn-sm" style="flex:none;border-radius:999px;min-height:44px" onclick="event.stopPropagation();openPrograms()">Change</button></div>';
+  }catch(e){return '';}
+}
+window.openPrograms=openPrograms;window.closePrograms=closePrograms;window.pgMode=pgMode;
+window.pgFollowWeek=pgFollowWeek;window.pgBackToPlan=pgBackToPlan;window.pgMakePlan=pgMakePlan;
+window.pgDelete=pgDelete;window.pgRenameSave=pgRenameSave;window.pgSaveCurrent=pgSaveCurrent;window.pgBuild=pgBuild;window.pgAdd=pgAdd;
+
 /* A workout picked from the library runs today and is never written anywhere:
    no saved plan, no week adjustment. It lives in memory, scoped to the date it
    was started on, so leaving the app puts the real plan back. */
@@ -3988,6 +4306,7 @@ function setWODone(v){
   // someone un-ticks it. Marking complete is always a tap, so the audio
   // context is already unlocked by the gesture that got us here.
   if(v && !was){ try{ _unlockAudio(); }catch(e){} playSessionComplete(); }
+  if(v){ try{ _pgStampDay(); }catch(e){} }
   refresh();
 }
 function _getTgtBase(){
@@ -5920,11 +6239,11 @@ function rWorkout(){
     if(names.every(n=>/full body/i.test(n)))splitTitle='This Week\'s Full Body Plan';
     else if(names.some(n=>/upper/i.test(n))&&names.some(n=>/lower/i.test(n)))splitTitle='This Week\'s Upper/Lower Split';
     else if(names.some(n=>/push/i.test(n))&&names.some(n=>/pull/i.test(n)))splitTitle='This Week\'s Push/Pull/Legs Split';
-    h=`<div class="fdn-focus" style="margin-bottom:12px">
+    h=_pgCardHTML()+`<div class="fdn-focus" style="margin-bottom:12px">
       <span class="kicker">Today · Recovery</span>
       <h3>Rest day</h3>
       <p>Movement heals only when the body can afford it. Today is for walking, mobility, and contrast therapy — under-recovery is when progress quietly stalls.</p></div>
-      <div class="card"><div class="ct">${splitTitle}${_hasWeekAdjust()?' <span style="font-size:10px;color:var(--orange);font-weight:700">· adjusted this week</span>':''}</div>
+      <div class="card"><div class="ct">${splitTitle}${(_hasWeekAdjust()&&!_pgFollowing(viewDate))?' <span style="font-size:10px;color:var(--orange);font-weight:700">· adjusted this week</span>':''}</div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin:8px 0 10px;min-width:0">${_planControlsHTML()}</div>`;
     activeDays.forEach(d=>{
       const w=weekWO[d];
@@ -5957,6 +6276,7 @@ function rWorkout(){
     h+=`</div>`;
     document.getElementById('page-workout').innerHTML=_cpTabCardHTML('move')+h;return;
   }
+  h+=_pgCardHTML();
   const wdone=isWODone();
   if(wdone){
     h+=`<div class="wo-done-banner" onclick="setWODone(false)">
@@ -13054,6 +13374,7 @@ function wizApply(){
   const plan=_wiz.profile._generatedPlan||{};
   // Save custom workouts
   if(plan.workouts&&Object.keys(plan.workouts).length>0){
+    try{_pgBeforeRebuild();}catch(e){}
     lsSet('_customWorkouts',JSON.stringify(plan.workouts));
   }
   // Save custom targets
@@ -16153,6 +16474,11 @@ function _detScan(days){
       any = true; A.woDays++;
       try{ var plan = _effectivePlan(key); var d0 = new Date(key+'T12:00:00').getDay();
            var w = plan && plan[d0];
+           var stamp = _pgStampFor(key);
+           if(stamp){
+             if(stamp.w) w = (w && w.name === stamp.w) ? w : { name: stamp.w };
+             if(stamp.p){ A.programs = A.programs || {}; A.programs[stamp.p] = (A.programs[stamp.p]||0) + 1; }
+           }
            if(w && w.name){
              if(w.type === 'circuit') A.circuits[w.name] = (A.circuits[w.name]||0) + 1;
              else A.woNames[w.name] = (A.woNames[w.name]||0) + 1;
@@ -16286,6 +16612,8 @@ function _detExLine(A, w){
   if(wn) s += ' Days trained: ' + wn + '.';
   var ci = _top(A.circuits, 3);
   if(ci) s += ' Circuits: ' + ci + '.';
+  var pgs = A.programs ? _top(A.programs, 4, function(k){ return k + ' (' + A.programs[k] + ')'; }) : '';
+  if(pgs) s += ' Programs followed (sessions): ' + pgs + '.';
   if(A.sets){
     s += ' ' + A.sets + ' sets logged';
     if(A.volume) s += ', ' + Math.round(A.volume).toLocaleString() + ' lb of total volume';
