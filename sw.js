@@ -1,4 +1,4 @@
-const VERSION = '20270101-single-workouts';
+const VERSION = '20270101-mix-and-swipe';
 const CACHE = 'cjf-v' + VERSION;
 
 // Install: skip waiting so new SW activates immediately

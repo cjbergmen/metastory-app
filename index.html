@@ -3584,7 +3584,7 @@ function closeWoLibrary(){
 }
 function woLibRun(i){
   var it=(window.__woLib||[])[i]; if(!it)return;
-  _woOneOff={date:viewDate, wo:JSON.parse(JSON.stringify(it.wo))};
+  _woOneOff={date:viewDate, wo:JSON.parse(JSON.stringify(it.wo))}; _woOneOffKeep();
   _woPendingSwaps={};_woSwapFrom={};
   try{lsSet('wd_'+viewDate,'0');}catch(e){}
   closeWoLibrary();
@@ -4062,7 +4062,7 @@ function _pgStampFor(key){
   return null;
 }
 function _pgAfterChange(msg){
-  _woOneOff=null;_woPendingSwaps={};_woSwapFrom={};
+  _woOneOff=null;_woOneOffKeep();_woPendingSwaps={};_woSwapFrom={};
   try{refresh();}catch(e){try{rWorkout();}catch(_){}}
   try{_pgRender();}catch(e){}
   if(msg){try{showToast(msg,3200);}catch(e){}}
@@ -4217,6 +4217,7 @@ function _pgRender(){
   }
   if(_pgMode.indexOf('view:')===0){ el.innerHTML=_pgViewHTML(_pgMode.slice(5),note); return; }
   if(_pgMode==='addto'){ el.innerHTML=_pgAddToHTML(note); return; }
+  if(_pgMode==='mix'){ el.innerHTML=_pgMixHTML(note); return; }
   if(_pgMode.indexOf('saved:')===0){ el.innerHTML=_pgSavedHTML(_pgMode.slice(6),note); return; }
   if(_pgMode==='import'){ el.innerHTML=_pgImportHTML(note,field,lab); return; }
   if(_pgMode==='importing'){
@@ -4569,41 +4570,169 @@ function _pgStash(list,wo){
   list.push({id:_pgNewId(),name:String(wo.name).slice(0,60),source:'saved',url:'',added:Date.now(),plan:{1:_pgClone(wo)}});
   return true;
 }
-function pgAddApply(d){
-  const sel=_pgAddSel; if(!sel||!sel.target)return;
-  const src=_pgPlanOf(sel.id); if(!src||!src.plan[sel.dow])return;
-  const wo=_pgClone(src.plan[sel.dow]);
-  const DN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-  let replaced=null, where='', kept=false;
+// Write a finished workout onto day d of the chosen target. `orig` is what was
+// there before; `keepAs` is the name to keep it under in Saved workouts ('' = don't).
+function _pgWriteDay(sel,d,wo,orig,keepAs){
   const list=_pgList();
+  let where='', kept=false;
+  const stash=function(){
+    if(!orig||!keepAs)return false;
+    const c=_pgClone(orig); c.name=keepAs;
+    return _pgStash(list,c);
+  };
   if(sel.target==='week'){
     const plan=_pgClone(_effectivePlan(viewDate));
-    replaced=plan[d]||null; plan[d]=wo;
-    _saveWeekAdjust(plan);
+    plan[d]=wo; _saveWeekAdjust(plan);
     where='this week';
   }else if(sel.target==='plan'){
     const base=_pgClone(_basePlan());
-    replaced=base[d]||null; base[d]=wo;
-    _durableSaveBasePlan(base);
+    base[d]=wo; _durableSaveBasePlan(base);
     // A manual shift this week sits on top of the saved plan, so show it there too.
     if(_hasWeekAdjust()&&!_pgFollowing(viewDate)){const wk=_pgClone(_effectivePlan(viewDate));wk[d]=_pgClone(wo);_saveWeekAdjust(wk);}
     where=_pgMeta().name;
-    if(replaced&&replaced.name!==wo.name)kept=_pgStash(list,replaced);
-    if(kept)_pgSave(list);
+    kept=stash(); if(kept)_pgSave(list);
   }else{
-    const p=list.find(function(x){return x.id===sel.target;}); if(!p)return;
-    replaced=p.plan[d]||null; p.plan[d]=wo;
-    if(replaced&&replaced.name!==wo.name)kept=_pgStash(list,replaced);
+    const p=list.find(function(x){return x.id===sel.target;}); if(!p)return null;
+    p.plan[d]=wo;
+    kept=stash();
     _pgSave(list);
     const f=_pgFollowing(viewDate);
     if(f&&f.id===p.id){const wk=_pgClone(_effectivePlan(viewDate));wk[d]=_pgClone(wo);_saveWeekAdjust(wk);}
     where=p.name;
   }
+  return {where:where,kept:kept};
+}
+var _PG_DN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+// Picking a day: a rest day takes the workout as it is. A day that already has
+// a workout opens the mix screen, so the person decides what stays and what comes in.
+function pgAddApply(d){
+  const sel=_pgAddSel; if(!sel||!sel.target)return;
+  const src=_pgPlanOf(sel.id); if(!src||!src.plan[sel.dow])return;
+  const tg=_pgAddTargetPlan(sel.target); if(!tg)return;
+  const cur=tg.plan[d]||null;
+  if(!cur){ sel.day=d; pgAddWhole(); return; }
+  const inc=src.plan[sel.dow];
+  sel.day=d;
+  sel.mixable=Array.isArray(cur.ex)&&cur.ex.length>0&&Array.isArray(inc.ex)&&inc.ex.length>0&&cur.type!=='circuit'&&inc.type!=='circuit';
+  sel.keep=(cur.ex||[]).map(function(){return true;});
+  // An exercise the day already has is left unticked: two of the same name would share one log.
+  const have={}; (cur.ex||[]).concat(cur.pm||[]).forEach(function(e){if(e&&e.n)have[e.n]=1;});
+  sel.dup=(inc.ex||[]).map(function(e){return !!have[e.n];});
+  sel.take=sel.dup.map(function(x){return !x;});
+  sel.pos='end';
+  pgMode('mix');
+}
+// The whole incoming workout takes the day.
+function pgAddWhole(){
+  const sel=_pgAddSel; if(!sel||!sel.target||sel.day==null)return;
+  const src=_pgPlanOf(sel.id); if(!src||!src.plan[sel.dow])return;
+  const tg=_pgAddTargetPlan(sel.target); if(!tg)return;
+  const d=sel.day, wo=_pgClone(src.plan[sel.dow]), replaced=tg.plan[d]?_pgClone(tg.plan[d]):null;
+  const differs=replaced&&replaced.name!==wo.name;
+  const r=_pgWriteDay(sel,d,wo,replaced,(differs&&sel.target!=='week')?replaced.name:'');
+  if(!r)return;
+  let msg=(wo.name||'Workout')+' added to '+_PG_DN[d]+(sel.target==='week'?' this week.':' in '+r.where+'.');
+  if(differs)msg+=' '+(sel.target==='week'?(replaced.name+' is back next week.'):(r.kept?(replaced.name+' was kept in Saved workouts.'):''));
   _pgAddSel=null;_pgMode='list';
-  let msg=(wo.name||'Workout')+' added to '+DN[d]+(sel.target==='week'?' this week.':' in '+where+'.');
-  if(replaced&&replaced.name!==wo.name)msg+=' '+(sel.target==='week'?(replaced.name+' is back next week.'):(kept?(replaced.name+' was kept in Saved workouts.'):''));
   _pgAfterChange(msg);
 }
+function pgMixKeep(i){ const s=_pgAddSel; if(!s||!s.keep)return; s.keep[i]=!s.keep[i];
+  const anyOut=s.keep.some(function(k){return !k;});
+  if(anyOut&&s.pos==='end'&&!s.posTouched)s.pos='swap';
+  if(!anyOut&&s.pos==='swap')s.pos='end';
+  _pgMixRedraw(); }
+function pgMixTake(i){ const s=_pgAddSel; if(!s||!s.take)return; s.take[i]=!s.take[i]; _pgMixRedraw(); }
+function pgMixPos(p){ const s=_pgAddSel; if(!s)return; s.pos=p; s.posTouched=true; _pgMixRedraw(); }
+function pgMixAll(keep){ const s=_pgAddSel; if(!s||!s.keep)return; s.keep=s.keep.map(function(){return keep;});
+  if(!keep&&s.pos==='end'&&!s.posTouched)s.pos='swap'; if(keep&&s.pos==='swap')s.pos='end'; _pgMixRedraw(); }
+function _pgMixRedraw(){ const l=document.getElementById('pg-list'); const y=l?l.scrollTop:0; _pgRender(); if(l)l.scrollTop=y; }
+// The day as it will be after the mix.
+function _pgMixResult(){
+  const sel=_pgAddSel; if(!sel||!sel.keep)return null;
+  const src=_pgPlanOf(sel.id), tg=_pgAddTargetPlan(sel.target);
+  if(!src||!tg||!src.plan[sel.dow]||!tg.plan[sel.day])return null;
+  const cur=tg.plan[sel.day], inc=src.plan[sel.dow];
+  const add=(inc.ex||[]).filter(function(e,i){return sel.take[i];}).map(function(e){return _pgClone(e);});
+  const out=[]; let placed=false;
+  if(sel.pos==='start'){ add.forEach(function(e){out.push(e);}); placed=true; }
+  (cur.ex||[]).forEach(function(e,i){
+    if(sel.keep[i]){ out.push(_pgClone(e)); return; }
+    if(sel.pos==='swap'&&!placed){ add.forEach(function(x){out.push(x);}); placed=true; }
+  });
+  if(!placed) add.forEach(function(e){out.push(e);});
+  const removed=sel.keep.filter(function(k){return !k;}).length;
+  return {cur:cur,inc:inc,ex:out,added:add.length,removed:removed,keptN:sel.keep.length-removed};
+}
+function pgMixSave(){
+  const sel=_pgAddSel; const r=_pgMixResult(); if(!sel||!r)return;
+  if(!r.added&&!r.removed){try{showToast('Nothing to change yet. Tick what to add, or tap an exercise to take it out.',3200);}catch(e){}return;}
+  if(!r.ex.length){try{showToast('That would leave the day empty. Keep or add at least one exercise.',3200);}catch(e){}return;}
+  // Everything out and everything in is simply the new workout.
+  if(r.keptN===0&&r.added===(r.inc.ex||[]).length&&r.added>0){ pgAddWhole(); return; }
+  const wo=_pgClone(r.cur);
+  wo.ex=r.ex;
+  const m=/^(~?)(\d+)\s*min/.exec(String(wo.dur||''));
+  if(m){ wo.dur=m[1]+Math.max(10,parseInt(m[2],10)+7*(r.added-r.removed))+' min'; }
+  const d=sel.day, nm=r.cur.name||'Workout';
+  const res=_pgWriteDay(sel,d,wo,r.cur,sel.target==='week'?'':(nm.slice(0,48)+' · original'));
+  if(!res)return;
+  const bits=[]; if(r.added)bits.push(r.added+' added'); if(r.removed)bits.push(r.removed+' taken out');
+  let msg=_PG_DN[d]+' updated'+(sel.target==='week'?' for this week':' in '+res.where)+': '+bits.join(', ')+'.';
+  if(sel.target==='week')msg+=' It goes back to normal Monday.';
+  else if(res.kept)msg+=' The original is kept in Saved workouts.';
+  _pgAddSel=null;_pgMode='list';
+  _pgAfterChange(msg);
+}
+function _pgMixHTML(note){
+  const sel=_pgAddSel; const src=sel?_pgPlanOf(sel.id):null; const tg=sel&&sel.target?_pgAddTargetPlan(sel.target):null;
+  if(!sel||!src||!tg||sel.day==null||!src.plan[sel.dow]||!tg.plan[sel.day])return '<div style="'+note+'">That workout is no longer here.</div>';
+  const cur=tg.plan[sel.day], inc=src.plan[sel.dow], d=sel.day;
+  const back='background:none;border:none;padding:8px 0;font-size:12.5px;color:var(--sub);text-decoration:underline;cursor:pointer;font-family:inherit;align-self:flex-start';
+  const sec='font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--sub);margin-top:14px';
+  const rowBase='width:100%;text-align:left;border-radius:var(--rs);padding:10px 12px;cursor:pointer;font-family:inherit;color:var(--text);display:flex;align-items:center;gap:10px;min-height:48px;margin-top:6px';
+  let h='<button onclick="_pgMode=\'addto\';pgAddTarget(\''+_pgEsc(sel.target)+'\')" style="'+back+'">&larr; Pick a different day</button>'
+    +'<div style="font-family:var(--font-serif);font-size:21px;font-weight:500;line-height:1.2">'+_PG_DN[d]+' · '+_pgEsc(cur.name||'Workout')+'</div>';
+  if(!sel.mixable){
+    h+='<div style="'+note+';margin-top:6px">'+((cur.type==='circuit'||inc.type==='circuit')?'One of these is a timed circuit':'One of these is a guided session')+', so they can\'t be blended exercise by exercise. You can swap the whole day.</div>'
+      +'<button class="btn btn-g btn-f" style="margin-top:14px" onclick="pgAddWhole()">Replace '+_PG_DN[d]+' with '+_pgEsc(inc.name||'this workout')+'</button>'
+      +'<div style="'+note+';margin-top:10px">'+(sel.target==='week'?'This only lasts this week.':_pgEsc(cur.name||'The current workout')+' is kept in Saved workouts.')+'</div>';
+    return h;
+  }
+  const r=_pgMixResult();
+  h+='<div style="'+note+';margin-top:4px">Choose what stays and what comes in. Nothing changes until you save.</div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><div style="'+sec+'">Already on '+_PG_DN[d]+'</div>'
+    +'<div style="font-size:12px"><button onclick="pgMixAll(true)" style="background:none;border:none;color:var(--sub);text-decoration:underline;cursor:pointer;font-family:inherit;font-size:12px;padding:6px 4px">Keep all</button>'
+    +'<button onclick="pgMixAll(false)" style="background:none;border:none;color:var(--sub);text-decoration:underline;cursor:pointer;font-family:inherit;font-size:12px;padding:6px 4px">Take all out</button></div></div>';
+  (cur.ex||[]).forEach(function(e,i){
+    const on=sel.keep[i];
+    h+='<button aria-pressed="'+(on?'true':'false')+'" onclick="pgMixKeep('+i+')" style="'+rowBase+';background:'+(on?'var(--bg)':'transparent')+';border:1.5px '+(on?'solid var(--border)':'dashed var(--border)')+'">'
+      +'<span style="flex:1;min-width:0"><span style="display:block;font-size:13px;font-weight:600;'+(on?'':'text-decoration:line-through;color:var(--sub)')+'">'+_pgEsc(e.n)+'</span>'
+      +'<span style="display:block;font-size:11.5px;color:var(--sub);margin-top:1px">'+_pgEsc(e.tag||'')+'</span></span>'
+      +'<span style="flex:none;font-size:12px;font-weight:700;color:'+(on?'var(--sub)':'var(--red)')+'">'+(on?'Staying':'Taken out')+'</span></button>';
+  });
+  h+='<div style="'+sec+'">Coming in from '+_pgEsc(inc.name||'the new workout')+'</div>';
+  (inc.ex||[]).forEach(function(e,i){
+    const on=sel.take[i];
+    h+='<button aria-pressed="'+(on?'true':'false')+'" onclick="pgMixTake('+i+')" style="'+rowBase+';background:var(--bg);border:1.5px solid '+(on?'var(--green)':'var(--border)')+'">'
+      +'<span aria-hidden="true" style="flex:none;width:22px;height:22px;border-radius:6px;border:1.5px solid '+(on?'var(--green)':'var(--border)')+';background:'+(on?'var(--green)':'transparent')+';color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px">'+(on?'&#10003;':'')+'</span>'
+      +'<span style="flex:1;min-width:0"><span style="display:block;font-size:13px;font-weight:600">'+_pgEsc(e.n)+'</span>'
+      +'<span style="display:block;font-size:11.5px;color:var(--sub);margin-top:1px">'+_pgEsc(e.tag||'')+(sel.dup[i]?' · already in this workout':'')+'</span></span></button>';
+  });
+  const anyOut=sel.keep.some(function(k){return !k;});
+  const seg=function(p,label,enabled){const on=sel.pos===p;
+    return '<button '+(enabled?'':'disabled ')+'aria-pressed="'+(on?'true':'false')+'" onclick="pgMixPos(\''+p+'\')" style="flex:1;min-height:44px;border-radius:var(--rs);font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;border:1.5px solid '+(on?'var(--green)':'var(--border)')+';background:'+(on?'var(--green)':'transparent')+';color:'+(on?'#fff':(enabled?'var(--text)':'var(--border)'))+'">'+label+'</button>';};
+  h+='<div style="'+sec+'">Where do the new ones go?</div>'
+    +'<div style="display:flex;gap:6px;margin-top:6px">'+seg('start','At the start',true)+seg('swap','In their place',anyOut)+seg('end','At the end',true)+'</div>';
+  if(r){
+    h+='<div style="'+sec+'">'+_PG_DN[d]+' will be</div><div style="background:var(--surface2);border-radius:var(--rs);padding:10px 12px;margin-top:6px;font-size:12.5px;line-height:1.7">'
+      +(r.ex.length?r.ex.map(function(e,i){return (i+1)+'. '+_pgEsc(e.n);}).join('<br>'):'<span style="color:var(--sub)">Empty. Keep or add at least one exercise.</span>')+'</div>';
+  }
+  h+='<button class="btn btn-g btn-f" style="margin-top:14px" onclick="pgMixSave()">Save '+_PG_DN[d]+'</button>'
+    +'<button onclick="pgAddWhole()" style="'+back+';align-self:center;margin-top:4px">Replace the whole day instead</button>'
+    +'<div style="'+note+';text-align:center">'+(sel.target==='week'?'This only lasts this week.':'The day as it is now is kept in Saved workouts, so you can put it back.')+'</div>';
+  return h;
+}
+window.pgAddWhole=pgAddWhole;window.pgMixKeep=pgMixKeep;window.pgMixTake=pgMixTake;window.pgMixPos=pgMixPos;window.pgMixAll=pgMixAll;window.pgMixSave=pgMixSave;
 function _pgAddToHTML(note){
   const sel=_pgAddSel; const src=sel?_pgPlanOf(sel.id):null;
   if(!sel||!src||!src.plan[sel.dow])return '<div style="'+note+'">That workout is no longer here.</div>';
@@ -4631,9 +4760,9 @@ function _pgAddToHTML(note){
     const cur=tg.plan[d];
     h+='<button style="'+row+'" onclick="pgAddApply('+d+')"><span><span style="display:block;font-size:14px;font-weight:700">'+DN[d]+'</span>'
       +'<span style="display:block;font-size:11.5px;color:var(--sub);margin-top:2px">'+(cur?_pgEsc(cur.name||'Workout'):'Rest day')+'</span></span>'
-      +'<span style="flex:none;font-size:12px;font-weight:700;color:var(--green)">'+(cur?'Replace':'Add')+'</span></button>';
+      +'<span style="flex:none;font-size:12px;font-weight:700;color:var(--green)">'+(cur?'Add or swap':'Add')+'</span></button>';
   });
-  h+='<div style="'+note+';margin-top:4px">'+(sel.target==='week'?'Replacing a day here only lasts this week.':'A workout you replace is kept in Saved workouts, so nothing is lost.')+'</div>';
+  h+='<div style="'+note+';margin-top:4px">'+'On a day that already has a workout, you choose what stays and what comes in. '+(sel.target==='week'?'Changes here only last this week.':'The day as it was is kept in Saved workouts.')+'</div>';
   return h;
 }
 function _pgSavedHTML(id,note){
@@ -4658,7 +4787,7 @@ function _pgPlanOf(id){
 }
 function pgDoToday(id,dow){
   const g=_pgPlanOf(id); if(!g||!g.plan[dow])return;
-  _woOneOff={date:viewDate,wo:_pgClone(g.plan[dow]),prog:g.name};
+  _woOneOff={date:viewDate,wo:_pgClone(g.plan[dow]),prog:g.name}; _woOneOffKeep();
   _woPendingSwaps={};_woSwapFrom={};
   try{lsSet('wd_'+viewDate,'0');}catch(e){}
   closePrograms();
@@ -4720,11 +4849,18 @@ window.pgDelete=pgDelete;window.pgRenameSave=pgRenameSave;window.pgSaveCurrent=p
    no saved plan, no week adjustment. It lives in memory, scoped to the date it
    was started on, so leaving the app puts the real plan back. */
 var _woOneOff=null;
+// It is kept on this device for the rest of the day, so closing the app halfway
+// through a session does not swap the workout out from under the sets already
+// logged. Tomorrow it no longer applies, and "Back to plan" drops it at once.
+function _woOneOffKeep(){ try{ lsSet('_woOneOffDay', _woOneOff?JSON.stringify(_woOneOff):''); }catch(e){} }
 function _woOneOffFor(date){
+  if(!_woOneOff){
+    try{ const s=JSON.parse(lsGet('_woOneOffDay','')||'null'); if(s&&s.wo&&s.date===dk()) _woOneOff=s; }catch(e){}
+  }
   return (_woOneOff && _woOneOff.date===date) ? _woOneOff.wo : null;
 }
 function _woClearOneOff(){
-  _woOneOff=null;
+  _woOneOff=null; _woOneOffKeep();
   try{lsSet('wd_'+viewDate,'0');}catch(e){}
   try{rWorkout();}catch(e){}
   try{showToast('Back to your plan');}catch(e){}
@@ -11654,6 +11790,75 @@ function addSwipeToDismiss(ovId,closeFn){
   modal.addEventListener('touchend',settle);
   modal.addEventListener('touchcancel',settle);
 }
+// ── SWIPE DOWN TO CLOSE: the .swap-sheet bottom sheets ───────────────────────
+// (Exercise swap, edit, builder, library, Programs & Workouts, and the rest.)
+// From the handle or title row a downward drag always closes. Inside the sheet
+// it closes only when the content is already at the top and the touch is not on
+// a field, so a long list still scrolls and typing is never interrupted. Closing
+// goes through the sheet's own ✕ button, so each sheet runs its normal close.
+function _wireSwapSheetSwipe(sheet){
+  if(!sheet||sheet._swipeDown)return;
+  sheet._swipeDown=true;
+  let y0=0,x0=0,dy=0,mode='',drag=false;
+  function scroller(t){
+    let el=t;
+    while(el&&el!==sheet){
+      if(el.nodeType===1){
+        const st=getComputedStyle(el);
+        if(/(auto|scroll)/.test(st.overflowY)&&el.scrollHeight>el.clientHeight+1)return el;
+      }
+      el=el.parentElement;
+    }
+    return null;
+  }
+  sheet.addEventListener('touchstart',function(e){
+    drag=false;dy=0;mode='';
+    if(!sheet.classList.contains('open')||e.touches.length!==1)return;
+    const t=e.target;
+    y0=e.touches[0].clientY;x0=e.touches[0].clientX;
+    if(t.closest&&t.closest('.swap-handle,.swap-header')){ mode=(t.closest('.swap-close')?'':'grab'); return; }
+    if(t.closest&&t.closest('input,select,textarea,[contenteditable],[role="slider"],.swap-tabs'))return;
+    const a=document.activeElement;
+    if(a&&sheet.contains(a)&&a.matches&&a.matches('input,select,textarea,[contenteditable]'))return;
+    const sc=scroller(t);
+    if(sc&&sc.scrollTop>0)return;
+    mode='body';
+  },{passive:true});
+  sheet.addEventListener('touchmove',function(e){
+    if(!mode)return;
+    const cy=e.touches[0].clientY, cx=e.touches[0].clientX;
+    dy=cy-y0;
+    if(!drag){
+      if(dy<8)return;
+      if(Math.abs(cx-x0)>Math.abs(dy)){mode='';return;}   // sideways: not ours
+      drag=true;
+      sheet.style.transition='none';
+    }
+    if(dy<0)dy=0;
+    if(e.cancelable)e.preventDefault();
+    sheet.style.transform='translateY('+dy+'px)';
+  },{passive:false});
+  function end(){
+    if(!drag){mode='';return;}
+    drag=false;mode='';
+    sheet.style.transition='transform .22s cubic-bezier(.4,0,.2,1)';
+    if(dy>90){
+      sheet.style.transform='translateY(100%)';
+      setTimeout(function(){
+        const x=sheet.querySelector('.swap-close');
+        if(x)x.click(); else sheet.classList.remove('open');
+        sheet.style.transition='';sheet.style.transform='';
+      },220);
+    }else{
+      sheet.style.transform='';
+      setTimeout(function(){sheet.style.transition='';},220);
+    }
+  }
+  sheet.addEventListener('touchend',end);
+  sheet.addEventListener('touchcancel',end);
+}
+function _wireAllSwapSheets(){ try{document.querySelectorAll('.swap-sheet').forEach(_wireSwapSheetSwipe);}catch(e){} }
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',_wireAllSwapSheets); else _wireAllSwapSheets();
 /* The sheets further down the document — Settings, Supplements, Recipe import —
    do not exist yet when this script runs, so wiring them here silently did
    nothing and those three could never be swiped or tapped away. Wire once the
